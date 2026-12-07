@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:camera/camera.dart';
+import 'package:mechanix_camera/features/camera/model/camera_types.dart';
 
 abstract class CameraRepository {
   Future<CameraController> initialize();
@@ -25,4 +26,8 @@ abstract class CameraRepository {
   Future<void> setExposureOffset(double offset);
 
   Future<void> setZoomLevel(double zoomLevel);
+
+  /// Restarts the camera stream at [aspectRatio]. Throws on failure (e.g.
+  /// while recording).
+  Future<void> setAspectRatio(CameraAspectRatio aspectRatio);
 }

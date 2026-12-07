@@ -39,7 +39,7 @@ class _BottomSettingsBar extends StatelessWidget {
           _CloseButton(),
           Row(
             children: [
-              // _AspectRatioButton(), // TODO:Not implemented yet
+              _AspectRatioButton(),
               _ZoomButton(),
             ],
           ),

@@ -2,8 +2,10 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:camera/camera.dart';
+import 'package:camera_elinux/camera_elinux.dart';
 import 'package:mechanix_camera/core/utils/app_logger.dart';
 import 'package:mechanix_camera/core/utils/constants.dart';
+import 'package:mechanix_camera/features/camera/model/camera_types.dart';
 
 import 'camera_repository.dart';
 
@@ -123,6 +125,12 @@ class CameraRepositoryImpl implements CameraRepository {
     } catch (e) {
       AppLogger.e('Error setting zoom level: $e');
     }
+  }
+
+  @override
+  Future<void> setAspectRatio(CameraAspectRatio aspectRatio) async {
+    isCameraControllerInitialized();
+    await ELinuxCamera.setAspectRatio(_controller!.cameraId, aspectRatio.id);
   }
 
   @override

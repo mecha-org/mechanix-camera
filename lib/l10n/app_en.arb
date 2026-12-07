@@ -36,6 +36,10 @@
   "@reviewTitle": {
     "description": "Title for review screen"
   },
+  "aspectRatio89": "8:9",
+  "@aspectRatio89": {
+    "description": "Title for aspect ratio 8:9"
+  },
   "aspectRatio43": "4:3",
   "@aspectRatio43": {
     "description": "Title for aspect ratio 4:3"

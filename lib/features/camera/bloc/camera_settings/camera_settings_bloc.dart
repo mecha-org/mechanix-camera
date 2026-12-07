@@ -6,6 +6,7 @@ import 'package:equatable/equatable.dart';
 import 'package:flutter/services.dart';
 import 'package:mechanix_camera/core/utils/app_logger.dart';
 import 'package:mechanix_camera/features/camera/data/camera_repository.dart';
+import 'package:mechanix_camera/features/camera/model/camera_types.dart';
 
 part 'camera_settings_event.dart';
 part 'camera_settings_state.dart';
@@ -35,6 +36,7 @@ class CameraSettingsBloc
     on<SetExposurePoint>(_onSetExposurePoint);
     on<SetExposureOffset>(_onSetExposureOffset);
     on<SetZoomLevel>(_onSetZoomLevel);
+    on<SetAspectRatio>(_onSetAspectRatio);
   }
 
   Future<void> _onInitializeCameraSettings(
@@ -160,6 +162,19 @@ class CameraSettingsBloc
       }
     } catch (e) {
       AppLogger.e('Error handling exposure offset: $e');
+    }
+  }
+
+  Future<void> _onSetAspectRatio(
+    SetAspectRatio event,
+    Emitter<CameraSettingsState> emit,
+  ) async {
+    if (event.aspectRatio == state.aspectRatio) return;
+    try {
+      await _repository.setAspectRatio(event.aspectRatio);
+      emit(state.copyWith(aspectRatio: event.aspectRatio));
+    } catch (e) {
+      AppLogger.e('Error setting aspect ratio: $e');
     }
   }
 

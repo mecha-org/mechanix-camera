@@ -36,6 +36,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reviewTitle => 'Review';
 
   @override
+  String get aspectRatio89 => '8:9';
+
+  @override
   String get aspectRatio43 => '4:3';
 
   @override

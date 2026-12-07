@@ -148,6 +148,12 @@ abstract class AppLocalizations {
   /// **'Review'**
   String get reviewTitle;
 
+  /// Title for aspect ratio 8:9
+  ///
+  /// In en, this message translates to:
+  /// **'8:9'**
+  String get aspectRatio89;
+
   /// Title for aspect ratio 4:3
   ///
   /// In en, this message translates to:
