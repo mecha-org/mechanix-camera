@@ -99,8 +99,8 @@ class _CameraViewState extends State<CameraView> {
   }
 
   /// Maps a tap in the view to a normalized (0..1) point in the preview as
-  /// shown. The plugin turns the camera frame upright, so this is also the
-  /// point in the frame the camera API expects.
+  /// shown. Camera frames arrive upright (libcamera rotates them), so this is
+  /// also the point in the frame the camera API expects.
   Offset _toPreviewPoint(Offset tap, Size view, double aspectRatio) {
     final rect = _previewRect(view, aspectRatio);
     return Offset(
@@ -123,7 +123,7 @@ class _CameraViewState extends State<CameraView> {
             if (!value.isInitialized) {
               return const SizedBox.shrink();
             }
-            // The camera stream already has this aspect ratio (the ISP crops
+            // The camera stream already has this aspect ratio (libcamera crops
             // to it) and arrives upright, so show it whole: what you see is
             // what gets captured.
             return Center(

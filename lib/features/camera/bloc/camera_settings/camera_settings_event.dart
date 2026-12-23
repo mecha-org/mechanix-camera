@@ -70,6 +70,16 @@ final class SetAspectRatio extends CameraSettingsEvent {
   List<Object> get props => [aspectRatio];
 }
 
+/// The camera stream's aspect ratio changed (by [SetAspectRatio] or for
+/// recording).
+final class AspectRatioChanged extends CameraSettingsEvent {
+  final CameraAspectRatio aspectRatio;
+  const AspectRatioChanged({required this.aspectRatio});
+
+  @override
+  List<Object> get props => [aspectRatio];
+}
+
 final class SetZoomLevel extends CameraSettingsEvent {
   final double zoomLevel;
   const SetZoomLevel({required this.zoomLevel});

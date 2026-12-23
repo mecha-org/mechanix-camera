@@ -54,4 +54,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String zoomLevel(int level) {
     return '${level}x';
   }
+
+  @override
+  String get videoPlaybackFailed => 'This video can\'t be played.';
 }

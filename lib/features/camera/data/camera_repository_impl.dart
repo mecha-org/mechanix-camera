@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 
@@ -6,11 +7,32 @@ import 'package:camera_elinux/camera_elinux.dart';
 import 'package:mechanix_camera/core/utils/app_logger.dart';
 import 'package:mechanix_camera/core/utils/constants.dart';
 import 'package:mechanix_camera/features/camera/model/camera_types.dart';
+import 'package:mechanix_camera/features/camera/model/captured_media.dart';
 
 import 'camera_repository.dart';
 
 class CameraRepositoryImpl implements CameraRepository {
   CameraController? _controller;
+
+  // The camera starts every session at its default aspect ratio.
+  static const _defaultAspectRatio = CameraAspectRatio.ratio8x9;
+
+  CameraAspectRatio _aspectRatio = _defaultAspectRatio;
+  final _aspectRatioChanges = StreamController<CameraAspectRatio>.broadcast();
+  Set<CameraAspectRatio>? _videoAspectRatios;
+
+  @override
+  CameraAspectRatio get aspectRatio => _aspectRatio;
+
+  @override
+  Stream<CameraAspectRatio> get aspectRatioChanges =>
+      _aspectRatioChanges.stream;
+
+  void _updateAspectRatio(CameraAspectRatio aspectRatio) {
+    if (aspectRatio == _aspectRatio) return;
+    _aspectRatio = aspectRatio;
+    _aspectRatioChanges.add(aspectRatio);
+  }
 
   @override
   CameraController? get controller => _controller;
@@ -30,6 +52,8 @@ class CameraRepositoryImpl implements CameraRepository {
     );
 
     await _controller!.initialize();
+    _videoAspectRatios = null;
+    _updateAspectRatio(_defaultAspectRatio);
     AppLogger.i('Camera controller initialized');
     return _controller!;
   }
@@ -41,7 +65,7 @@ class CameraRepositoryImpl implements CameraRepository {
 
       await checkStorage();
 
-      final defaultImagePath = getDefaultStoragePath();
+      final defaultImagePath = getDefaultStoragePath(AppConstants.storagePath);
 
       final savePath =
           '$defaultImagePath/${DateTime.now().millisecondsSinceEpoch}.jpg';
@@ -131,20 +155,115 @@ class CameraRepositoryImpl implements CameraRepository {
   Future<void> setAspectRatio(CameraAspectRatio aspectRatio) async {
     isCameraControllerInitialized();
     await ELinuxCamera.setAspectRatio(_controller!.cameraId, aspectRatio.id);
+    _updateAspectRatio(aspectRatio);
   }
 
   @override
-  Future<List<File>> getAllStoredImages() async {
-    final path = getDefaultStoragePath();
-    final directory = Directory(path);
+  Future<Set<CameraAspectRatio>> getVideoAspectRatios() async {
+    isCameraControllerInitialized();
+    if (_videoAspectRatios case final known?) return known;
+    final ids = await ELinuxCamera.getVideoAspectRatios(_controller!.cameraId);
+    final ratios = {
+      for (final ratio in CameraAspectRatio.values)
+        if (ids.contains(ratio.id)) ratio,
+    };
+    _videoAspectRatios = ratios;
+    return ratios;
+  }
 
-    final files = await directory
+  @override
+  Future<void> startVideoRecording() async {
+    isCameraControllerInitialized();
+    await checkStorage();
+    await _controller!.startVideoRecording();
+  }
+
+  @override
+  Future<CapturedMedia> stopVideoRecording() async {
+    isCameraControllerInitialized();
+    final file = await _controller!.stopVideoRecording();
+
+    final directory = getDefaultStoragePath(AppConstants.videoStoragePath);
+    await Directory(directory).create(recursive: true);
+    final savePath = '$directory/${DateTime.now().millisecondsSinceEpoch}.mp4';
+    await _move(file.path, savePath);
+
+    // The camera writes the recording's first frame next to it.
+    final thumbnail = File(ELinuxCamera.videoThumbnailPath(file.path));
+    if (await thumbnail.exists()) {
+      final thumbnailPath = videoThumbnailPath(savePath);
+      await Directory(File(thumbnailPath).parent.path).create(recursive: true);
+      await _move(thumbnail.path, thumbnailPath);
+    }
+    return _videoMedia(savePath);
+  }
+
+  /// Moves [from] to [to]: a rename where possible (videos are large),
+  /// otherwise a copy.
+  Future<void> _move(String from, String to) async {
+    try {
+      await File(from).rename(to);
+    } on FileSystemException {
+      await File(from).copy(to);
+      await File(from).delete();
+    }
+  }
+
+  /// Where the thumbnail of the video at [videoPath] is kept: the user's
+  /// cache directory, named after the video.
+  String videoThumbnailPath(String videoPath) {
+    final env = Platform.environment;
+    final cacheHome = env['XDG_CACHE_HOME']?.isNotEmpty == true
+        ? env['XDG_CACHE_HOME']!
+        : getDefaultStoragePath('/.cache');
+    final name = videoPath.split('/').last;
+    final base = name.contains('.')
+        ? name.substring(0, name.lastIndexOf('.'))
+        : name;
+    return '$cacheHome${AppConstants.thumbnailCachePath}/$base.jpg';
+  }
+
+  CapturedMedia _videoMedia(String path) {
+    final thumbnail = videoThumbnailPath(path);
+    return CapturedMedia.video(
+      path,
+      thumbnailPath: File(thumbnail).existsSync() ? thumbnail : null,
+    );
+  }
+
+  @override
+  Future<List<CapturedMedia>> getAllStoredMedia() async {
+    final photos = await _listFiles(
+      getDefaultStoragePath(AppConstants.storagePath),
+      '.jpg',
+    );
+    final videos = await _listFiles(
+      getDefaultStoragePath(AppConstants.videoStoragePath),
+      '.mp4',
+    );
+
+    final files = [...photos, ...videos];
+    final modified = {
+      for (final file in files) file.path: await file.lastModified(),
+    };
+    files.sort((a, b) => modified[b.path]!.compareTo(modified[a.path]!));
+
+    return [
+      for (final file in files)
+        file.path.endsWith('.mp4')
+            ? _videoMedia(file.path)
+            : CapturedMedia.photo(file.path),
+    ];
+  }
+
+  Future<List<File>> _listFiles(String path, String extension) async {
+    final directory = Directory(path);
+    if (!await directory.exists()) return [];
+    return directory
         .list()
-        .where((entity) => entity is File)
+        .where((entity) => entity is File && entity.path.endsWith(extension))
         .cast<File>()
         .toList();
-
-    return files;
   }
 
   @override
@@ -181,14 +300,15 @@ class CameraRepositoryImpl implements CameraRepository {
     }
   }
 
-  String getDefaultStoragePath() {
+  /// [path] under the home directory, e.g. [AppConstants.storagePath].
+  String getDefaultStoragePath(String path) {
     final homeDir = Platform.environment['HOME'];
 
     if (homeDir == null || homeDir.isEmpty) {
-      return AppConstants.tempStoragePath;
+      return AppConstants.tempStoragePath + path;
     }
 
-    return homeDir + AppConstants.storagePath;
+    return homeDir + path;
   }
 
   void orientationChange() {

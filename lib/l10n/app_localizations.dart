@@ -183,6 +183,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{level}x'**
   String zoomLevel(int level);
+
+  /// Shown in the gallery when a video fails to play
+  ///
+  /// In en, this message translates to:
+  /// **'This video can\'t be played.'**
+  String get videoPlaybackFailed;
 }
 
 class _AppLocalizationsDelegate

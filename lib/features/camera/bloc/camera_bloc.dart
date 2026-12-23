@@ -7,12 +7,17 @@ import 'package:equatable/equatable.dart';
 import 'package:mechanix_camera/core/utils/app_logger.dart';
 import 'package:mechanix_camera/features/camera/data/camera_repository.dart';
 import 'package:mechanix_camera/features/camera/model/camera_types.dart';
+import 'package:mechanix_camera/features/camera/model/captured_media.dart';
 
 part 'camera_event.dart';
 part 'camera_state.dart';
 
 class CameraBloc extends Bloc<CameraEvent, CameraState> {
   final CameraRepository _repository;
+
+  /// The aspect ratio to go back to after recording, when recording needed
+  /// another one.
+  CameraAspectRatio? _aspectRatioBeforeRecording;
 
   CameraController get controller {
     final ctrl = _repository.controller;
@@ -43,6 +48,9 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
       transformer: droppable(),
     );
     on<CameraCapturedImageSelected>(_onCapturedImageSelected);
+    // In order: a stop queued behind a slow start (aspect ratio switch) runs
+    // after it.
+    on<VideoRecordingEvent>(_onVideoRecordingEvent, transformer: sequential());
     on<CameraDisposed>(_onCameraDisposed);
   }
 
@@ -85,6 +93,21 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     CameraCaptureRequested event,
     Emitter<CameraState> emit,
   ) async {
+    // A photo while recording: the recording carries on.
+    if (state is CameraRecording) {
+      try {
+        final imagePath = await _repository.capture();
+        if (state case final CameraRecording recording) {
+          emit(
+            recording.copyWith(lastCaptured: CapturedMedia.photo(imagePath)),
+          );
+        }
+      } catch (e) {
+        AppLogger.e('Error capturing image while recording: $e');
+      }
+      return;
+    }
+
     if (state is! CameraReady && _repository.controller == null) return;
 
     try {
@@ -92,7 +115,7 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
 
       final imagePath = await _repository.capture();
 
-      emit(CameraReady(lastCapturedPath: imagePath));
+      emit(CameraReady(lastCaptured: CapturedMedia.photo(imagePath)));
     } on CameraException catch (e) {
       emit(CameraError(e.description ?? 'Capture failed'));
     } catch (e) {
@@ -105,16 +128,10 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     Emitter<CameraState> emit,
   ) async {
     try {
-      if (state is CameraReady &&
-          (state as CameraReady).lastCapturedPath != null) {
-        final files = await _repository.getAllStoredImages();
+      if (state case CameraReady(lastCaptured: final last?)) {
+        final media = await _repository.getAllStoredMedia();
 
-        emit(
-          CapturedImagePreview(
-            lastCapturedPath: (state as CameraReady).lastCapturedPath!,
-            files: files,
-          ),
-        );
+        emit(CapturedImagePreview(selected: last, media: media));
       }
     } catch (e) {
       emit(CameraError('Unexpected error: $e'));
@@ -128,8 +145,8 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     if (state is CapturedImagePreview) {
       emit(
         CapturedImagePreview(
-          lastCapturedPath: event.path,
-          files: (state as CapturedImagePreview).files,
+          selected: event.media,
+          media: (state as CapturedImagePreview).media,
         ),
       );
     }
@@ -140,11 +157,7 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     Emitter<CameraState> emit,
   ) {
     if (state is CapturedImagePreview && _repository.controller != null) {
-      emit(
-        CameraReady(
-          lastCapturedPath: (state as CapturedImagePreview).lastCapturedPath,
-        ),
-      );
+      emit(CameraReady(lastCaptured: (state as CapturedImagePreview).selected));
     }
   }
 
@@ -176,10 +189,89 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     }
   }
 
+  Future<void> _onVideoRecordingEvent(
+    VideoRecordingEvent event,
+    Emitter<CameraState> emit,
+  ) async {
+    switch (event) {
+      case VideoRecordingStarted():
+        await _startRecording(emit);
+      case VideoRecordingLocked():
+        if (state case final CameraRecording recording) {
+          emit(recording.copyWith(isLocked: true));
+        }
+      case VideoRecordingStopped():
+        await _stopRecording(emit);
+    }
+  }
+
+  Future<void> _startRecording(Emitter<CameraState> emit) async {
+    final ready = state;
+    if (ready is! CameraReady) return;
+
+    try {
+      final recordable = await _repository.getVideoAspectRatios();
+      if (recordable.isEmpty) {
+        AppLogger.e('This camera cannot record video');
+        return;
+      }
+
+      final current = _repository.aspectRatio;
+      if (!recordable.contains(current)) {
+        _aspectRatioBeforeRecording = current;
+        await _repository.setAspectRatio(
+          recordable.contains(CameraAspectRatio.ratio4x3)
+              ? CameraAspectRatio.ratio4x3
+              : recordable.first,
+        );
+      }
+
+      await _repository.startVideoRecording();
+      emit(
+        CameraRecording(
+          startedAt: DateTime.now(),
+          lastCaptured: ready.lastCaptured,
+        ),
+      );
+    } catch (e) {
+      AppLogger.e('Error starting video recording: $e');
+      await _restoreAspectRatio();
+    }
+  }
+
+  Future<void> _stopRecording(Emitter<CameraState> emit) async {
+    final recording = state;
+    if (recording is! CameraRecording) return;
+
+    var lastCaptured = recording.lastCaptured;
+    try {
+      lastCaptured = await _repository.stopVideoRecording();
+      AppLogger.i('Video saved: ${lastCaptured.path}');
+    } catch (e) {
+      AppLogger.e('Error stopping video recording: $e');
+    }
+    await _restoreAspectRatio();
+    emit(CameraReady(lastCaptured: lastCaptured));
+  }
+
+  Future<void> _restoreAspectRatio() async {
+    final previous = _aspectRatioBeforeRecording;
+    _aspectRatioBeforeRecording = null;
+    if (previous == null) return;
+    try {
+      await _repository.setAspectRatio(previous);
+    } catch (e) {
+      AppLogger.e('Error restoring aspect ratio: $e');
+    }
+  }
+
   Future<void> _onCameraDisposed(
     CameraDisposed event,
     Emitter<CameraState> emit,
   ) async {
+    if (state is CameraRecording) {
+      await _stopRecording(emit);
+    }
     await _repository.dispose();
     emit(CameraInitial());
   }

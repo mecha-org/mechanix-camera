@@ -40,10 +40,32 @@ class GetAllStoredImages extends CameraEvent {
 }
 
 class CameraCapturedImageSelected extends CameraEvent {
-  final String path;
+  final CapturedMedia media;
 
-  const CameraCapturedImageSelected(this.path);
+  const CameraCapturedImageSelected(this.media);
 
   @override
-  List<Object> get props => [path];
+  List<Object> get props => [media];
+}
+
+/// Hold-to-record: the capture button was held long enough to record.
+sealed class VideoRecordingEvent extends CameraEvent {
+  const VideoRecordingEvent();
+}
+
+/// Starts recording, switching to an aspect ratio the camera can record in
+/// first if needed.
+class VideoRecordingStarted extends VideoRecordingEvent {
+  const VideoRecordingStarted();
+}
+
+/// The user slid the held button onto the lock: keep recording after
+/// release.
+class VideoRecordingLocked extends VideoRecordingEvent {
+  const VideoRecordingLocked();
+}
+
+/// Stops recording and restores the aspect ratio from before it.
+class VideoRecordingStopped extends VideoRecordingEvent {
+  const VideoRecordingStopped();
 }

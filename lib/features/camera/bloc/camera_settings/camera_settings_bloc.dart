@@ -19,6 +19,8 @@ class CameraSettingsBloc
 
   Timer? _exposureDebounce;
 
+  late final StreamSubscription<CameraAspectRatio> _aspectRatioSubscription;
+
   CameraController get controller {
     final ctrl = _repository.controller;
     if (ctrl == null) {
@@ -37,6 +39,12 @@ class CameraSettingsBloc
     on<SetExposureOffset>(_onSetExposureOffset);
     on<SetZoomLevel>(_onSetZoomLevel);
     on<SetAspectRatio>(_onSetAspectRatio);
+    on<AspectRatioChanged>(_onAspectRatioChanged);
+
+    // The repository owns the aspect ratio; it also changes for recording.
+    _aspectRatioSubscription = _repository.aspectRatioChanges.listen(
+      (aspectRatio) => add(AspectRatioChanged(aspectRatio: aspectRatio)),
+    );
   }
 
   Future<void> _onInitializeCameraSettings(
@@ -171,11 +179,18 @@ class CameraSettingsBloc
   ) async {
     if (event.aspectRatio == state.aspectRatio) return;
     try {
+      // The state follows through AspectRatioChanged.
       await _repository.setAspectRatio(event.aspectRatio);
-      emit(state.copyWith(aspectRatio: event.aspectRatio));
     } catch (e) {
       AppLogger.e('Error setting aspect ratio: $e');
     }
+  }
+
+  void _onAspectRatioChanged(
+    AspectRatioChanged event,
+    Emitter<CameraSettingsState> emit,
+  ) {
+    emit(state.copyWith(aspectRatio: event.aspectRatio));
   }
 
   Future<void> _onSetZoomLevel(
@@ -192,5 +207,12 @@ class CameraSettingsBloc
     } catch (e) {
       AppLogger.e('Error setting zoom level: $e');
     }
+  }
+
+  @override
+  Future<void> close() async {
+    _exposureDebounce?.cancel();
+    await _aspectRatioSubscription.cancel();
+    return super.close();
   }
 }

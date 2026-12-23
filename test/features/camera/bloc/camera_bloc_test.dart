@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import 'package:bloc_test/bloc_test.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mechanix_camera/features/camera/bloc/camera_bloc.dart';
 import 'package:mechanix_camera/features/camera/data/camera_repository.dart';
 import 'package:mechanix_camera/features/camera/model/camera_types.dart';
+import 'package:mechanix_camera/features/camera/model/captured_media.dart';
 import 'package:mocktail/mocktail.dart';
 
 // ---------------------------------------------------------------------------
@@ -216,7 +215,7 @@ void main() {
     // ── Happy path ─────────────────────────────────────────────────────────
 
     blocTest<CameraBloc, CameraState>(
-      'emits CameraReady with lastCapturedPath on successful capture',
+      'emits CameraReady with lastCaptured on successful capture',
       build: () {
         arrangeReady();
         when(
@@ -234,9 +233,9 @@ void main() {
         isA<CameraReady>(), // after init — no path yet
         isA<CameraCaptureInProgress>(),
         isA<CameraReady>().having(
-          (s) => s.lastCapturedPath,
-          'lastCapturedPath',
-          '/storage/images/photo.jpg',
+          (s) => s.lastCaptured,
+          'lastCaptured',
+          const CapturedMedia.photo('/storage/images/photo.jpg'),
         ),
       ],
     );
@@ -349,50 +348,57 @@ void main() {
     // ── Happy path ────────────────────────────────────────────────────────
 
     blocTest<CameraBloc, CameraState>(
-      'emits CapturedImagePreview with lastCapturedPath '
+      'emits CapturedImagePreview selecting lastCaptured '
       'when state is CameraReady with a captured path',
       build: () {
-        when(() => mockRepo.getAllStoredImages()).thenAnswer((_) async => []);
+        when(() => mockRepo.getAllStoredMedia()).thenAnswer((_) async => []);
         return CameraBloc(mockRepo);
       },
-      seed: () => const CameraReady(lastCapturedPath: 'captured_0000.jpg'),
+      seed: () => const CameraReady(
+        lastCaptured: CapturedMedia.photo('captured_0000.jpg'),
+      ),
       act: (bloc) => bloc.add(LastCaptureImageRequested()),
       expect: () => [
         isA<CapturedImagePreview>().having(
-          (s) => s.lastCapturedPath,
-          'lastCapturedPath',
-          'captured_0000.jpg',
+          (s) => s.selected,
+          'selected',
+          const CapturedMedia.photo('captured_0000.jpg'),
         ),
       ],
     );
 
-    // ── files forwarded from repository ───────────────────────────────────
+    // ── media forwarded from repository ───────────────────────────────────
 
     blocTest<CameraBloc, CameraState>(
-      'CapturedImagePreview.files matches what repository returns',
+      'CapturedImagePreview.media matches what repository returns',
       build: () {
-        when(
-          () => mockRepo.getAllStoredImages(),
-        ).thenAnswer((_) async => [File('a.jpg'), File('b.jpg')]);
+        when(() => mockRepo.getAllStoredMedia()).thenAnswer(
+          (_) async => const [
+            CapturedMedia.photo('a.jpg'),
+            CapturedMedia.photo('b.jpg'),
+          ],
+        );
         return CameraBloc(mockRepo);
       },
-      seed: () => const CameraReady(lastCapturedPath: 'captured_0000.jpg'),
+      seed: () => const CameraReady(
+        lastCaptured: CapturedMedia.photo('captured_0000.jpg'),
+      ),
       act: (bloc) => bloc.add(LastCaptureImageRequested()),
       expect: () => [
         isA<CapturedImagePreview>().having(
-          (s) => s.files.length,
-          'files.length',
+          (s) => s.media.length,
+          'media.length',
           2,
         ),
       ],
     );
 
-    // ── Guard: no lastCapturedPath → no emission ───────────────────────────
+    // ── Guard: no lastCaptured → no emission ───────────────────────────
 
     blocTest<CameraBloc, CameraState>(
-      'does nothing when CameraReady has no lastCapturedPath',
+      'does nothing when CameraReady has no lastCaptured',
       build: () => CameraBloc(mockRepo),
-      seed: () => const CameraReady(), // lastCapturedPath is null
+      seed: () => const CameraReady(), // lastCaptured is null
       act: (bloc) => bloc.add(LastCaptureImageRequested()),
       expect: () => [],
     );
@@ -412,19 +418,20 @@ void main() {
     blocTest<CameraBloc, CameraState>(
       'ignores subsequent LastCaptureImageRequested events while first is in progress (droppable)',
       build: () {
-        when(() => mockRepo.getAllStoredImages()).thenAnswer((_) async {
+        when(() => mockRepo.getAllStoredMedia()).thenAnswer((_) async {
           await Future.delayed(const Duration(milliseconds: 50));
           return [];
         });
         return CameraBloc(mockRepo);
       },
-      seed: () => const CameraReady(lastCapturedPath: 'photo.jpg'),
+      seed: () =>
+          const CameraReady(lastCaptured: CapturedMedia.photo('photo.jpg')),
       act: (bloc) async {
         bloc.add(LastCaptureImageRequested());
         bloc.add(LastCaptureImageRequested());
         bloc.add(LastCaptureImageRequested());
       },
-      verify: (_) => verify(() => mockRepo.getAllStoredImages()).called(1),
+      verify: (_) => verify(() => mockRepo.getAllStoredMedia()).called(1),
     );
   });
 
@@ -433,22 +440,22 @@ void main() {
     // ── Happy path ────────────────────────────────────────────────────────
 
     blocTest<CameraBloc, CameraState>(
-      'emits CameraReady preserving lastCapturedPath when preview is closed',
+      'emits CameraReady preserving lastCaptured when preview is closed',
       build: () {
         when(() => mockRepo.controller).thenReturn(mockController);
         return CameraBloc(mockRepo);
       },
-      // CapturedImagePreview.files is required — use an empty list.
+      // CapturedImagePreview.media is required — use an empty list.
       seed: () => const CapturedImagePreview(
-        lastCapturedPath: 'captured_0000.jpg',
-        files: [],
+        selected: CapturedMedia.photo('captured_0000.jpg'),
+        media: [],
       ),
       act: (bloc) => bloc.add(CloseImagePreview()),
       expect: () => [
         isA<CameraReady>().having(
-          (s) => s.lastCapturedPath,
-          'lastCapturedPath',
-          'captured_0000.jpg',
+          (s) => s.lastCaptured,
+          'lastCaptured',
+          const CapturedMedia.photo('captured_0000.jpg'),
         ),
       ],
     );
@@ -475,8 +482,8 @@ void main() {
         return CameraBloc(mockRepo);
       },
       seed: () => const CapturedImagePreview(
-        lastCapturedPath: 'captured_0000.jpg',
-        files: [],
+        selected: CapturedMedia.photo('captured_0000.jpg'),
+        media: [],
       ),
       act: (bloc) => bloc.add(CloseImagePreview()),
       expect: () => [],
@@ -509,17 +516,18 @@ void main() {
     // ── Preserves other CameraReady fields via copyWith ───────────────────
 
     blocTest<CameraBloc, CameraState>(
-      'preserves lastCapturedPath when opening settings',
+      'preserves lastCaptured when opening settings',
       build: () => CameraBloc(mockRepo),
-      seed: () => const CameraReady(lastCapturedPath: 'photo.jpg'),
+      seed: () =>
+          const CameraReady(lastCaptured: CapturedMedia.photo('photo.jpg')),
       act: (bloc) => bloc.add(
         const OpenCameraWithSettings(CameraSettingsPanel.aspectRatio),
       ),
       expect: () => [
         isA<CameraReady>().having(
-          (s) => s.lastCapturedPath,
-          'lastCapturedPath',
-          'photo.jpg',
+          (s) => s.lastCaptured,
+          'lastCaptured',
+          const CapturedMedia.photo('photo.jpg'),
         ),
       ],
     );
@@ -561,19 +569,19 @@ void main() {
     // ── Preserves other CameraReady fields via copyWith ───────────────────
 
     blocTest<CameraBloc, CameraState>(
-      'preserves lastCapturedPath when closing settings',
+      'preserves lastCaptured when closing settings',
       build: () => CameraBloc(mockRepo),
       seed: () => const CameraReady(
-        lastCapturedPath: 'photo.jpg',
+        lastCaptured: CapturedMedia.photo('photo.jpg'),
         isSettingsOpen: true,
         settingsPanel: CameraSettingsPanel.aspectRatio,
       ),
       act: (bloc) => bloc.add(CloseCameraWithSettings()),
       expect: () => [
         isA<CameraReady>().having(
-          (s) => s.lastCapturedPath,
-          'lastCapturedPath',
-          'photo.jpg',
+          (s) => s.lastCaptured,
+          'lastCaptured',
+          const CapturedMedia.photo('photo.jpg'),
         ),
       ],
     );
@@ -591,67 +599,70 @@ void main() {
 
   // =========================================================================
   group('CameraCapturedImageSelected', () {
-    // const existingFiles = []; // files preserved from current preview state
-
     // ── Happy path ────────────────────────────────────────────────────────
 
     blocTest<CameraBloc, CameraState>(
-      'emits CapturedImagePreview with the selected path',
+      'emits CapturedImagePreview with the selected media',
       build: () => CameraBloc(mockRepo),
       seed: () => const CapturedImagePreview(
-        lastCapturedPath: 'old_image.jpg',
-        files: [],
+        selected: CapturedMedia.photo('old_image.jpg'),
+        media: [],
       ),
-      act: (bloc) =>
-          bloc.add(const CameraCapturedImageSelected('new_image.jpg')),
+      act: (bloc) => bloc.add(
+        const CameraCapturedImageSelected(CapturedMedia.photo('new_image.jpg')),
+      ),
       expect: () => [
         isA<CapturedImagePreview>().having(
-          (s) => s.lastCapturedPath,
-          'lastCapturedPath',
-          'new_image.jpg',
+          (s) => s.selected,
+          'selected',
+          const CapturedMedia.photo('new_image.jpg'),
         ),
       ],
     );
 
-    // ── files are preserved from the existing state ───────────────────────
+    // ── media is preserved from the existing state ───────────────────────
 
     blocTest<CameraBloc, CameraState>(
-      'preserves files from the current CapturedImagePreview state',
+      'preserves media from the current CapturedImagePreview state',
       build: () => CameraBloc(mockRepo),
-      seed: () => CapturedImagePreview(
-        lastCapturedPath: 'old_image.jpg',
-        files: [File('a.jpg'), File('b.jpg')],
+      seed: () => const CapturedImagePreview(
+        selected: CapturedMedia.photo('old_image.jpg'),
+        media: [CapturedMedia.photo('a.jpg'), CapturedMedia.photo('b.jpg')],
       ),
-      act: (bloc) =>
-          bloc.add(const CameraCapturedImageSelected('new_image.jpg')),
+      act: (bloc) => bloc.add(
+        const CameraCapturedImageSelected(CapturedMedia.photo('new_image.jpg')),
+      ),
       expect: () => [
         isA<CapturedImagePreview>().having(
-          (s) => s.files.length,
-          'files.length',
+          (s) => s.media.length,
+          'media.length',
           2,
         ),
       ],
     );
 
-    // ── path is updated, files are unchanged ─────────────────────────────
+    // ── selection is updated, media is unchanged ─────────────────────────────
 
     blocTest<CameraBloc, CameraState>(
-      'updates path and keeps files in the same emission',
+      'updates selection and keeps media in the same emission',
       build: () => CameraBloc(mockRepo),
-      seed: () => CapturedImagePreview(
-        lastCapturedPath: 'old_image.jpg',
-        files: [File('a.jpg')],
+      seed: () => const CapturedImagePreview(
+        selected: CapturedMedia.photo('old_image.jpg'),
+        media: [CapturedMedia.photo('a.jpg')],
       ),
-      act: (bloc) =>
-          bloc.add(const CameraCapturedImageSelected('selected_image.jpg')),
+      act: (bloc) => bloc.add(
+        const CameraCapturedImageSelected(
+          CapturedMedia.photo('selected_image.jpg'),
+        ),
+      ),
       expect: () => [
         isA<CapturedImagePreview>()
             .having(
-              (s) => s.lastCapturedPath,
-              'lastCapturedPath',
-              'selected_image.jpg',
+              (s) => s.selected,
+              'selected',
+              const CapturedMedia.photo('selected_image.jpg'),
             )
-            .having((s) => s.files.length, 'files.length', 1),
+            .having((s) => s.media.length, 'media.length', 1),
       ],
     );
 
@@ -661,17 +672,20 @@ void main() {
       'does nothing when state is CameraInitial',
       build: () => CameraBloc(mockRepo),
       seed: () => CameraInitial(),
-      act: (bloc) =>
-          bloc.add(const CameraCapturedImageSelected('new_image.jpg')),
+      act: (bloc) => bloc.add(
+        const CameraCapturedImageSelected(CapturedMedia.photo('new_image.jpg')),
+      ),
       expect: () => [],
     );
 
     blocTest<CameraBloc, CameraState>(
       'does nothing when state is CameraReady',
       build: () => CameraBloc(mockRepo),
-      seed: () => const CameraReady(lastCapturedPath: 'old_image.jpg'),
-      act: (bloc) =>
-          bloc.add(const CameraCapturedImageSelected('new_image.jpg')),
+      seed: () =>
+          const CameraReady(lastCaptured: CapturedMedia.photo('old_image.jpg')),
+      act: (bloc) => bloc.add(
+        const CameraCapturedImageSelected(CapturedMedia.photo('new_image.jpg')),
+      ),
       expect: () => [],
     );
 
@@ -679,8 +693,9 @@ void main() {
       'does nothing when state is CameraLoading',
       build: () => CameraBloc(mockRepo),
       seed: () => CameraLoading(),
-      act: (bloc) =>
-          bloc.add(const CameraCapturedImageSelected('new_image.jpg')),
+      act: (bloc) => bloc.add(
+        const CameraCapturedImageSelected(CapturedMedia.photo('new_image.jpg')),
+      ),
       expect: () => [],
     );
 
@@ -688,8 +703,9 @@ void main() {
       'does nothing when state is CameraError',
       build: () => CameraBloc(mockRepo),
       seed: () => const CameraError('some error'),
-      act: (bloc) =>
-          bloc.add(const CameraCapturedImageSelected('new_image.jpg')),
+      act: (bloc) => bloc.add(
+        const CameraCapturedImageSelected(CapturedMedia.photo('new_image.jpg')),
+      ),
       expect: () => [],
     );
   });

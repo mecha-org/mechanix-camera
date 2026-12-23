@@ -4,6 +4,7 @@ import 'package:mechanix_camera/core/utils/app_colors.dart';
 import 'package:mechanix_camera/core/utils/constants.dart';
 import 'package:mechanix_camera/core/widgets/images.dart';
 import 'package:mechanix_camera/features/camera/bloc/camera_bloc.dart';
+import 'package:mechanix_camera/features/camera/bloc/camera_settings/camera_settings_bloc.dart';
 import 'package:mechanix_camera/features/camera/model/camera_types.dart';
 import 'package:mechanix_camera/features/camera/presentation/widgets/camera/settings/selected_menu_bar.dart';
 
@@ -33,14 +34,19 @@ class _BottomSettingsBar extends StatelessWidget {
       width: double.infinity,
       color: AppColors.bottomBarColor,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: const Row(
+      child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          _CloseButton(),
+          const _CloseButton(),
           Row(
             children: [
-              _AspectRatioButton(),
-              _ZoomButton(),
+              const _AspectRatioButton(),
+              // Only when the camera supports digital zoom.
+              BlocSelector<CameraSettingsBloc, CameraSettingsState, bool>(
+                selector: (state) => state.maxZoomLevel > state.minZoomLevel,
+                builder: (context, canZoom) =>
+                    canZoom ? const _ZoomButton() : const SizedBox.shrink(),
+              ),
             ],
           ),
         ],

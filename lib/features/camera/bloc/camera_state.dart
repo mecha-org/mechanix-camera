@@ -12,33 +12,59 @@ final class CameraInitial extends CameraState {}
 final class CameraLoading extends CameraState {}
 
 final class CameraReady extends CameraState {
-  final String? lastCapturedPath;
+  /// The newest photo or video, for the gallery button.
+  final CapturedMedia? lastCaptured;
   final bool isSettingsOpen;
   final CameraSettingsPanel settingsPanel;
 
   const CameraReady({
-    this.lastCapturedPath,
+    this.lastCaptured,
     this.isSettingsOpen = false,
     this.settingsPanel = CameraSettingsPanel.none,
   });
 
   CameraReady copyWith({
-    String? lastCapturedPath,
+    CapturedMedia? lastCaptured,
     bool? isSettingsOpen,
     CameraSettingsPanel? settingsPanel,
   }) {
     return CameraReady(
-      lastCapturedPath: lastCapturedPath ?? this.lastCapturedPath,
+      lastCaptured: lastCaptured ?? this.lastCaptured,
       isSettingsOpen: isSettingsOpen ?? this.isSettingsOpen,
       settingsPanel: settingsPanel ?? this.settingsPanel,
     );
   }
 
   @override
-  List<Object?> get props => [lastCapturedPath, isSettingsOpen, settingsPanel];
+  List<Object?> get props => [lastCaptured, isSettingsOpen, settingsPanel];
 }
 
 final class CameraCaptureInProgress extends CameraState {}
+
+/// Recording video. [lastCaptured] is the newest photo or video (photos can
+/// be taken while recording).
+final class CameraRecording extends CameraState {
+  final DateTime startedAt;
+  final bool isLocked;
+  final CapturedMedia? lastCaptured;
+
+  const CameraRecording({
+    required this.startedAt,
+    this.isLocked = false,
+    this.lastCaptured,
+  });
+
+  CameraRecording copyWith({bool? isLocked, CapturedMedia? lastCaptured}) {
+    return CameraRecording(
+      startedAt: startedAt,
+      isLocked: isLocked ?? this.isLocked,
+      lastCaptured: lastCaptured ?? this.lastCaptured,
+    );
+  }
+
+  @override
+  List<Object?> get props => [startedAt, isLocked, lastCaptured];
+}
 
 final class CameraError extends CameraState {
   final String message;
@@ -48,15 +74,14 @@ final class CameraError extends CameraState {
   List<Object> get props => [message];
 }
 
+/// The gallery: [selected] is shown, [media] are all saved photos and
+/// videos, newest first.
 final class CapturedImagePreview extends CameraState {
-  final String lastCapturedPath;
-  final List<File> files;
+  final CapturedMedia selected;
+  final List<CapturedMedia> media;
 
-  const CapturedImagePreview({
-    required this.lastCapturedPath,
-    required this.files,
-  });
+  const CapturedImagePreview({required this.selected, required this.media});
 
   @override
-  List<Object> get props => [lastCapturedPath, files];
+  List<Object> get props => [selected, media];
 }

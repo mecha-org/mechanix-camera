@@ -64,5 +64,9 @@
         "type": "int"
       }
     }
+  },
+  "videoPlaybackFailed": "This video can't be played.",
+  "@videoPlaybackFailed": {
+    "description": "Shown in the gallery when a video fails to play"
   }
 }

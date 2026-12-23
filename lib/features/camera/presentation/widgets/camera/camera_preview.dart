@@ -35,7 +35,8 @@ class CameraPreviewWidget extends StatelessWidget {
                   ),
 
                   CameraReady() ||
-                  CameraCaptureInProgress() => const CameraView(),
+                  CameraCaptureInProgress() ||
+                  CameraRecording() => const CameraView(),
 
                   CameraError() => Center(
                     child: Column(

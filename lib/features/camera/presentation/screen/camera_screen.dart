@@ -4,6 +4,7 @@ import 'package:mechanix_camera/features/camera/bloc/camera_bloc.dart';
 import 'package:mechanix_camera/features/camera/presentation/widgets/camera/camera_footer.dart';
 import 'package:mechanix_camera/features/camera/presentation/widgets/camera/camera_preview.dart';
 import 'package:mechanix_camera/features/camera/presentation/widgets/camera/settings_bar.dart';
+import 'package:mechanix_camera/features/camera/presentation/widgets/camera/recording_timer.dart';
 
 class CameraScreen extends StatelessWidget {
   const CameraScreen({super.key});
@@ -13,6 +14,15 @@ class CameraScreen extends StatelessWidget {
     body: Stack(
       children: [
         const Positioned.fill(child: CameraPreviewWidget()),
+        const Align(
+          alignment: Alignment.topCenter,
+          child: SafeArea(
+            child: Padding(
+              padding: EdgeInsets.only(top: 16),
+              child: RecordingTimer(),
+            ),
+          ),
+        ),
         const Align(
           alignment: Alignment.bottomCenter,
           child: Padding(
