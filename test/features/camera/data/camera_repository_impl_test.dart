@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:camera/camera.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mechanix_camera/core/utils/constants.dart';
 import 'package:mechanix_camera/features/camera/data/camera_repository_impl.dart';
+import 'package:mechanix_camera/features/camera/model/captured_media.dart';
 import 'package:mocktail/mocktail.dart';
 
 // ---------------------------------------------------------------------------
@@ -75,7 +77,7 @@ class TestableCameraRepositoryImpl extends CameraRepositoryImpl {
     // Calls our overridden checkStorage() — injected failures propagate here.
     await checkStorage();
 
-    final defaultImagePath = getDefaultStoragePath();
+    final defaultImagePath = getDefaultStoragePath(AppConstants.storagePath);
     final savePath =
         '$defaultImagePath/${DateTime.now().millisecondsSinceEpoch}.jpg';
 
@@ -100,7 +102,6 @@ class TestableCameraRepositoryImpl extends CameraRepositoryImpl {
     _testController = null;
   }
 
-  @override
   void checkControllerInitialize() {
     if (_testController == null || !_testController!.value.isInitialized) {
       throw Exception('Camera is not initialized.');
@@ -203,16 +204,22 @@ void main() {
   group('getDefaultStoragePath()', () {
     test('returns a HOME-based path ending with /Pictures/Camera '
         'when HOME env var is set', () {
-      final path = repo.getDefaultStoragePath();
+      final path = repo.getDefaultStoragePath(AppConstants.storagePath);
       // On any Linux/macOS runner HOME is always set.
       expect(path, endsWith('/Pictures/Camera'));
       expect(path, isNot(equals('/tmp/Camera')));
     });
 
     test('path does not contain null or empty segments', () {
-      final path = repo.getDefaultStoragePath();
+      final path = repo.getDefaultStoragePath(AppConstants.storagePath);
       expect(path, isNotEmpty);
       expect(path.contains('null'), isFalse);
+    });
+
+    test('returns a HOME-based path ending with /Videos/Camera '
+        'for the video storage path', () {
+      final path = repo.getDefaultStoragePath(AppConstants.videoStoragePath);
+      expect(path, endsWith('/Videos/Camera'));
     });
   });
 
@@ -512,92 +519,211 @@ void main() {
   });
 
   // =========================================================================
-  group('getAllStoredImages()', () {
-    test('returns only File entities from the storage directory', () async {
-      final fakeFile1 = MockFile();
-      final fakeFile2 = MockFile();
+  group('getAllStoredMedia()', () {
+    final photosPath = '${Platform.environment['HOME']}/Pictures/Camera';
+    final videosPath = '${Platform.environment['HOME']}/Videos/Camera';
+
+    MockFile fakeFile(String path, DateTime modified) {
+      final file = MockFile();
+      when(() => file.path).thenReturn(path);
+      when(() => file.lastModified()).thenAnswer((_) async => modified);
+      return file;
+    }
+
+    /// Serves [entities] from the directory at each path; other directories
+    /// do not exist.
+    Directory Function(String) directories(
+      Map<String, List<FileSystemEntity>> entities, {
+      List<String>? requested,
+    }) {
+      return (path) {
+        requested?.add(path);
+        final mockDir = MockDirectory();
+        when(
+          () => mockDir.exists(),
+        ).thenAnswer((_) async => entities.containsKey(path));
+        when(
+          () => mockDir.list(
+            recursive: any(named: 'recursive'),
+            followLinks: any(named: 'followLinks'),
+          ),
+        ).thenAnswer((_) => Stream.fromIterable(entities[path] ?? const []));
+        return mockDir;
+      };
+    }
+
+    test('returns photos and videos as CapturedMedia', () async {
+      final photo = fakeFile('$photosPath/1.jpg', DateTime(2026, 1, 1));
+      final video = fakeFile('$videosPath/2.mp4', DateTime(2026, 1, 2));
 
       await IOOverrides.runZoned(
         () async {
-          final results = await repo.getAllStoredImages();
+          final results = await repo.getAllStoredMedia();
           expect(results, hasLength(2));
-          expect(results, everyElement(isA<File>()));
+          expect(results, contains(CapturedMedia.photo('$photosPath/1.jpg')));
+          expect(
+            results.singleWhere((m) => m.isVideo).path,
+            '$videosPath/2.mp4',
+          );
         },
-        createDirectory: (path) {
-          final mockDir = MockDirectory();
+        createDirectory: directories({
+          photosPath: [photo],
+          videosPath: [video],
+        }),
+      );
+    });
+
+    test('gives each video the thumbnail path kept for it', () async {
+      final video = fakeFile('$videosPath/2.mp4', DateTime(2026, 1, 2));
+
+      await IOOverrides.runZoned(
+        () async {
+          final results = await repo.getAllStoredMedia();
+          expect(
+            results.single.thumbnailPath,
+            repo.videoThumbnailPath('$videosPath/2.mp4'),
+          );
+        },
+        createDirectory: directories({
+          videosPath: [video],
+        }),
+      );
+    });
+
+    test('deletes thumbnails whose video is gone', () async {
+      final video = fakeFile('$videosPath/kept.mp4', DateTime(2026, 1, 2));
+      final thumbnails = File(repo.videoThumbnailPath('x.mp4')).parent.path;
+      final keptThumbnail = MockFile();
+      when(() => keptThumbnail.path).thenReturn('$thumbnails/kept.jpg');
+      final orphanThumbnail = MockFile();
+      when(() => orphanThumbnail.path).thenReturn('$thumbnails/gone.jpg');
+      when(
+        () => orphanThumbnail.delete(),
+      ).thenAnswer((_) async => orphanThumbnail);
+
+      await IOOverrides.runZoned(
+        () async {
+          await repo.getAllStoredMedia();
+          // The deletion runs in the background.
+          await pumpEventQueue();
+          verify(() => orphanThumbnail.delete()).called(1);
+          verifyNever(() => keptThumbnail.delete());
+        },
+        createDirectory: directories({
+          videosPath: [video],
+          thumbnails: [keptThumbnail, orphanThumbnail],
+        }),
+        createFile: (path) {
+          final file = MockFile();
+          when(() => file.path).thenReturn(path);
           when(
-            () => mockDir.list(
-              recursive: any(named: 'recursive'),
-              followLinks: any(named: 'followLinks'),
-            ),
-          ).thenAnswer((_) => Stream.fromIterable([fakeFile1, fakeFile2]));
-          return mockDir;
+            () => file.exists(),
+          ).thenAnswer((_) async => path == '$videosPath/kept.mp4');
+          return file;
         },
       );
     });
 
-    test('returns empty list when directory contains no files', () async {
+    test('keeps every thumbnail when the videos folder is missing', () async {
+      final thumbnails = File(repo.videoThumbnailPath('x.mp4')).parent.path;
+      final thumbnail = MockFile();
+      when(() => thumbnail.path).thenReturn('$thumbnails/a.jpg');
+
       await IOOverrides.runZoned(
         () async {
-          final results = await repo.getAllStoredImages();
-          expect(results, isEmpty);
+          await repo.getAllStoredMedia();
+          await pumpEventQueue();
+          verifyNever(() => thumbnail.delete());
         },
-        createDirectory: (path) {
-          final mockDir = MockDirectory();
-          when(
-            () => mockDir.list(
-              recursive: any(named: 'recursive'),
-              followLinks: any(named: 'followLinks'),
-            ),
-          ).thenAnswer((_) => const Stream.empty());
-          return mockDir;
-        },
+        createDirectory: directories({
+          thumbnails: [thumbnail],
+        }),
       );
+    });
+
+    test('returns newest first by modification time', () async {
+      final older = fakeFile('$photosPath/older.jpg', DateTime(2026, 1, 1));
+      final newest = fakeFile('$videosPath/newest.mp4', DateTime(2026, 1, 3));
+      final middle = fakeFile('$photosPath/middle.jpg', DateTime(2026, 1, 2));
+
+      await IOOverrides.runZoned(
+        () async {
+          final results = await repo.getAllStoredMedia();
+          expect(results.map((m) => m.path), [
+            '$videosPath/newest.mp4',
+            '$photosPath/middle.jpg',
+            '$photosPath/older.jpg',
+          ]);
+        },
+        createDirectory: directories({
+          photosPath: [older, middle],
+          videosPath: [newest],
+        }),
+      );
+    });
+
+    test('returns empty list when directories contain no files', () async {
+      await IOOverrides.runZoned(() async {
+        final results = await repo.getAllStoredMedia();
+        expect(results, isEmpty);
+      }, createDirectory: directories({photosPath: [], videosPath: []}));
+    });
+
+    test('returns empty list when directories do not exist', () async {
+      await IOOverrides.runZoned(() async {
+        final results = await repo.getAllStoredMedia();
+        expect(results, isEmpty);
+      }, createDirectory: directories({}));
     });
 
     test('filters out non-File entities (e.g. subdirectories)', () async {
-      final fakeFile = MockFile();
+      final photo = fakeFile('$photosPath/1.jpg', DateTime(2026, 1, 1));
       final fakeSubDir = MockDirectory();
+      when(() => fakeSubDir.path).thenReturn('$photosPath/sub.jpg');
 
       await IOOverrides.runZoned(
         () async {
-          final results = await repo.getAllStoredImages();
-          expect(results, hasLength(1));
-          expect(results.first, isA<File>());
+          final results = await repo.getAllStoredMedia();
+          expect(results, [CapturedMedia.photo('$photosPath/1.jpg')]);
         },
-        createDirectory: (path) {
-          final mockDir = MockDirectory();
-          when(
-            () => mockDir.list(
-              recursive: any(named: 'recursive'),
-              followLinks: any(named: 'followLinks'),
-            ),
-          ).thenAnswer((_) => Stream.fromIterable([fakeFile, fakeSubDir]));
-          return mockDir;
-        },
+        createDirectory: directories({
+          photosPath: [photo, fakeSubDir],
+        }),
       );
     });
 
-    test('uses the path returned by getDefaultStoragePath()', () async {
-      String? capturedPath;
+    test('lists only .jpg photos and .mp4 videos', () async {
+      final photo = fakeFile('$photosPath/1.jpg', DateTime(2026, 1, 1));
+      final otherPhoto = fakeFile('$photosPath/2.png', DateTime(2026, 1, 2));
+      final mp4InPhotos = fakeFile('$photosPath/3.mp4', DateTime(2026, 1, 3));
+      final otherVideo = fakeFile('$videosPath/4.mkv', DateTime(2026, 1, 4));
+      final jpgInVideos = fakeFile('$videosPath/5.jpg', DateTime(2026, 1, 5));
 
       await IOOverrides.runZoned(
         () async {
-          await repo.getAllStoredImages();
-          expect(capturedPath, equals(repo.getDefaultStoragePath()));
+          final results = await repo.getAllStoredMedia();
+          expect(results, [CapturedMedia.photo('$photosPath/1.jpg')]);
         },
-        createDirectory: (path) {
-          capturedPath = path;
-          final mockDir = MockDirectory();
-          when(
-            () => mockDir.list(
-              recursive: any(named: 'recursive'),
-              followLinks: any(named: 'followLinks'),
-            ),
-          ).thenAnswer((_) => const Stream.empty());
-          return mockDir;
-        },
+        createDirectory: directories({
+          photosPath: [photo, otherPhoto, mp4InPhotos],
+          videosPath: [otherVideo, jpgInVideos],
+        }),
       );
+    });
+
+    test('uses the paths returned by getDefaultStoragePath()', () async {
+      final requested = <String>[];
+
+      await IOOverrides.runZoned(() async {
+        await repo.getAllStoredMedia();
+        expect(
+          requested,
+          containsAll([
+            repo.getDefaultStoragePath(AppConstants.storagePath),
+            repo.getDefaultStoragePath(AppConstants.videoStoragePath),
+          ]),
+        );
+      }, createDirectory: directories({}, requested: requested));
     });
   });
 

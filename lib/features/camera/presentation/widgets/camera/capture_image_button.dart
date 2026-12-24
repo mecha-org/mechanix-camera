@@ -1,14 +1,16 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mechanix_camera/core/utils/app_routes.dart';
 import 'package:mechanix_camera/core/utils/helpers.dart';
 import 'package:mechanix_camera/features/camera/bloc/camera_bloc.dart';
 import 'package:mechanix_camera/features/camera/bloc/camera_settings/camera_settings_bloc.dart';
+import 'package:mechanix_camera/features/camera/presentation/widgets/captured_image/media_thumbnail.dart';
 
 class CapturedImageButton extends StatelessWidget {
-  const CapturedImageButton({super.key});
+  const CapturedImageButton({super.key, this.enabled = true});
+
+  /// Off while recording: opening the gallery would leave the camera.
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -17,10 +19,12 @@ class CapturedImageButton extends StatelessWidget {
         return Material(
           color: Colors.transparent,
           child: InkWell(
-            onTap: () {
-              context.read<CameraBloc>().add(LastCaptureImageRequested());
-              Navigator.pushNamed(context, AppRoutes.capturedImageScreen);
-            },
+            onTap: enabled
+                ? () {
+                    context.read<CameraBloc>().add(LastCaptureImageRequested());
+                    Navigator.pushNamed(context, AppRoutes.capturedImageScreen);
+                  }
+                : null,
             customBorder: const CircleBorder(),
             child: AnimatedRotation(
               turns: getRotationTurns(settingsState.orientation),
@@ -31,6 +35,11 @@ class CapturedImageButton extends StatelessWidget {
                 decoration: const BoxDecoration(shape: BoxShape.circle),
                 child: BlocBuilder<CameraBloc, CameraState>(
                   builder: (context, state) {
+                    final lastCaptured = switch (state) {
+                      CameraReady(:final lastCaptured) ||
+                      CameraRecording(:final lastCaptured) => lastCaptured,
+                      _ => null,
+                    };
                     return AnimatedSwitcher(
                       duration: const Duration(milliseconds: 350),
                       switchInCurve: Curves.easeOut,
@@ -49,8 +58,7 @@ class CapturedImageButton extends StatelessWidget {
                           ),
                         );
                       },
-                      child:
-                          state is CameraReady && state.lastCapturedPath != null
+                      child: lastCaptured != null
                           ? Container(
                               width: 56,
                               height: 56,
@@ -58,7 +66,12 @@ class CapturedImageButton extends StatelessWidget {
                                 shape: BoxShape.circle,
                               ),
                               clipBehavior: Clip.antiAlias,
-                              child: _ImageTile(path: state.lastCapturedPath!),
+                              child: MediaThumbnail(
+                                key: ValueKey(lastCaptured.path),
+                                media: lastCaptured,
+                                width: 48,
+                                height: 48,
+                              ),
                             )
                           : Container(
                               key: const ValueKey('placeholder'),
@@ -75,23 +88,6 @@ class CapturedImageButton extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _ImageTile extends StatelessWidget {
-  const _ImageTile({required this.path});
-
-  final String path;
-
-  @override
-  Widget build(BuildContext context) {
-    return Image.file(
-      File(path),
-      key: ValueKey(path),
-      fit: BoxFit.cover,
-      width: 48,
-      height: 48,
     );
   }
 }

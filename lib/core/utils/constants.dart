@@ -1,13 +1,18 @@
 import 'package:flutter/cupertino.dart';
 
 class AppConstants {
-  static const int minimumStorageRequired = 1024 * 1024 * 10; // 10 MB
+  /// Free space the camera keeps, in KB: below it, photos and recordings
+  /// are refused and a running recording stops. A recording uses about
+  /// 1.5 MB a second, so this leaves room to finish the file.
+  static const int minimumFreeStorageKb = 100 * 1024; // 100 MB
   static const Size focusSize = Size(240, 240);
 
   static const String aspectRatio = 'assets/icons/aspect_ratio.png';
   static const String close = 'assets/icons/close.png';
   static const String settings = 'assets/icons/settings.png';
   static const String storagePath = '/Pictures/Camera';
+  static const String videoStoragePath = '/Videos/Camera';
+  static const String thumbnailCachePath = '/mechanix-camera/thumbnails';
   static const String tempStoragePath = '/tmp/Camera';
 }
 

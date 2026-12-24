@@ -148,6 +148,12 @@ abstract class AppLocalizations {
   /// **'Review'**
   String get reviewTitle;
 
+  /// Title for aspect ratio 8:9
+  ///
+  /// In en, this message translates to:
+  /// **'8:9'**
+  String get aspectRatio89;
+
   /// Title for aspect ratio 4:3
   ///
   /// In en, this message translates to:
@@ -177,6 +183,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{level}x'**
   String zoomLevel(int level);
+
+  /// Shown in the gallery when a video fails to play
+  ///
+  /// In en, this message translates to:
+  /// **'This video can\'t be played.'**
+  String get videoPlaybackFailed;
+
+  /// Shown when a photo or recording is refused because storage is almost full
+  ///
+  /// In en, this message translates to:
+  /// **'Storage is almost full. Free up space to take photos and videos.'**
+  String get storageFull;
+
+  /// Shown when a recording is stopped because storage is almost full
+  ///
+  /// In en, this message translates to:
+  /// **'Recording stopped and saved: storage is almost full.'**
+  String get recordingStoppedStorageFull;
 }
 
 class _AppLocalizationsDelegate

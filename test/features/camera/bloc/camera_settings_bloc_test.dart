@@ -32,6 +32,11 @@ void main() {
     mockRepo = MockCameraRepository();
     mockController = MockCameraController();
 
+    // The bloc subscribes to aspect ratio changes on construction.
+    when(
+      () => mockRepo.aspectRatioChanges,
+    ).thenAnswer((_) => const Stream.empty());
+
     // Stub default controller values to avoid Null/MissingStubError
     when(
       () => mockController.getMaxExposureOffset(),
