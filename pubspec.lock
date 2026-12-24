@@ -94,7 +94,7 @@ packages:
     description:
       path: "packages/camera"
       ref: "feat/camera"
-      resolved-ref: da4c751ea1c385a6f316a57c0a6b5954c08f8a3d
+      resolved-ref: "6f83712d4c7c615707b664f5fda4624f9471e9d5"
       url: "https://github.com/mineshp-mecha/flutter-elinux-plugins.git"
     source: git
     version: "0.3.2"
