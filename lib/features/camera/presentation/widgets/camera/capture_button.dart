@@ -116,8 +116,10 @@ class _CaptureButtonState extends State<CaptureButton> {
           return ValueListenableBuilder<double?>(
             valueListenable: widget.hold,
             builder: (context, hold, _) {
-              final locked = state is CameraRecording && state.isLocked;
-              final recording = locked || hold != null;
+              // Red only once the camera records: the start can take a
+              // moment (an aspect ratio switch) or fail.
+              final recording = state is CameraRecording;
+              final locked = recording && state.isLocked;
               final innerSize = locked ? _stopSize : _innerSize;
 
               return Container(

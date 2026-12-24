@@ -9,8 +9,9 @@ class CapturedMedia extends Equatable {
   final String path;
   final bool isVideo;
 
-  /// Image to show for this item: the photo itself, or the video's first
-  /// frame (null if the video has none).
+  /// Image to show for this item: the photo itself, or where the video's
+  /// first frame is kept (the file may be missing, e.g. if the camera could
+  /// not write it).
   final String? thumbnailPath;
 
   @override

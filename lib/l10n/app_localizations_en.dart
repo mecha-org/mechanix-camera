@@ -57,4 +57,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get videoPlaybackFailed => 'This video can\'t be played.';
+
+  @override
+  String get storageFull =>
+      'Storage is almost full. Free up space to take photos and videos.';
+
+  @override
+  String get recordingStoppedStorageFull =>
+      'Recording stopped and saved: storage is almost full.';
 }

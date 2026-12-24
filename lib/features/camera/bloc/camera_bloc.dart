@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bloc/bloc.dart';
@@ -19,6 +20,14 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
   /// another one.
   CameraAspectRatio? _aspectRatioBeforeRecording;
 
+  /// Whether the app is shown. The camera stream runs only while it is, and
+  /// the gallery is closed.
+  bool _visible = true;
+
+  /// How often a recording checks that storage isn't running out.
+  final Duration _storageCheckInterval;
+  Timer? _storageCheckTimer;
+
   CameraController get controller {
     final ctrl = _repository.controller;
     if (ctrl == null) {
@@ -28,17 +37,16 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     return ctrl;
   }
 
-  CameraBloc(this._repository) : super(CameraInitial()) {
+  CameraBloc(
+    this._repository, {
+    Duration storageCheckInterval = const Duration(seconds: 5),
+  }) : _storageCheckInterval = storageCheckInterval,
+       super(CameraInitial()) {
     on<CameraInitialized>(_onCameraInitialized, transformer: droppable());
     on<CameraCaptureRequested>(
       _onCameraCaptureRequested,
       transformer: droppable(),
     );
-    on<LastCaptureImageRequested>(
-      _onLastCaptureImage,
-      transformer: droppable(),
-    );
-    on<CloseImagePreview>(_onCloseImagePreview, transformer: droppable());
     on<OpenCameraWithSettings>(
       _onOpenCameraWithSettings,
       transformer: droppable(),
@@ -48,10 +56,50 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
       transformer: droppable(),
     );
     on<CameraCapturedImageSelected>(_onCapturedImageSelected);
-    // In order: a stop queued behind a slow start (aspect ratio switch) runs
-    // after it.
-    on<VideoRecordingEvent>(_onVideoRecordingEvent, transformer: sequential());
-    on<CameraDisposed>(_onCameraDisposed);
+    // In order: e.g. a stop queued behind a slow start (aspect ratio switch)
+    // runs after it, and the gallery can't pause the stream mid-start.
+    on<CameraSessionEvent>(_onSessionEvent, transformer: sequential());
+  }
+
+  Future<void> _onSessionEvent(
+    CameraSessionEvent event,
+    Emitter<CameraState> emit,
+  ) async {
+    switch (event) {
+      case LastCaptureImageRequested():
+        await _openGallery(emit);
+      case CloseImagePreview():
+        await _closeGallery(emit);
+      case CameraVisibilityChanged(:final visible):
+        await _onVisibilityChanged(visible, emit);
+      case VideoRecordingStarted():
+        await _startRecording(emit);
+      case VideoRecordingLocked():
+        if (state case final CameraRecording recording) {
+          emit(recording.copyWith(isLocked: true));
+        }
+      case VideoRecordingStopped():
+        await _stopRecording(emit);
+      case _RecordingStorageChecked():
+        await _checkRecordingStorage(emit);
+      case CameraDisposed():
+        await _dispose(emit);
+    }
+  }
+
+  /// Runs the camera stream while the app is shown and the gallery closed,
+  /// pauses it otherwise.
+  Future<void> _updatePreview() async {
+    if (_repository.controller == null) return;
+    try {
+      if (_visible && state is! CapturedImagePreview) {
+        await _repository.resumePreview();
+      } else {
+        await _repository.pausePreview();
+      }
+    } catch (e) {
+      AppLogger.e('Error pausing or resuming the camera preview: $e');
+    }
   }
 
   Future<void> _onCameraInitialized(
@@ -74,6 +122,8 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
       await _repository.setExposureMode(ExposureMode.auto);
 
       emit(const CameraReady());
+      // The app may have been hidden while the camera started.
+      await _updatePreview();
     } on CameraException catch (e) {
       switch (e.code) {
         case 'CameraAccessDenied':
@@ -109,6 +159,10 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     }
 
     if (state is! CameraReady && _repository.controller == null) return;
+    final previous = switch (state) {
+      CameraReady(:final lastCaptured) => lastCaptured,
+      _ => null,
+    };
 
     try {
       emit(CameraCaptureInProgress());
@@ -116,6 +170,10 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
       final imagePath = await _repository.capture();
 
       emit(CameraReady(lastCaptured: CapturedMedia.photo(imagePath)));
+    } on LowStorageException {
+      emit(
+        CameraReady(lastCaptured: previous, notice: CameraNotice.storageFull),
+      );
     } on CameraException catch (e) {
       emit(CameraError(e.description ?? 'Capture failed'));
     } catch (e) {
@@ -123,15 +181,13 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     }
   }
 
-  Future<void> _onLastCaptureImage(
-    LastCaptureImageRequested event,
-    Emitter<CameraState> emit,
-  ) async {
+  Future<void> _openGallery(Emitter<CameraState> emit) async {
     try {
       if (state case CameraReady(lastCaptured: final last?)) {
         final media = await _repository.getAllStoredMedia();
 
         emit(CapturedImagePreview(selected: last, media: media));
+        await _updatePreview();
       }
     } catch (e) {
       emit(CameraError('Unexpected error: $e'));
@@ -152,13 +208,23 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     }
   }
 
-  void _onCloseImagePreview(
-    CloseImagePreview event,
-    Emitter<CameraState> emit,
-  ) {
+  Future<void> _closeGallery(Emitter<CameraState> emit) async {
     if (state is CapturedImagePreview && _repository.controller != null) {
       emit(CameraReady(lastCaptured: (state as CapturedImagePreview).selected));
+      await _updatePreview();
     }
+  }
+
+  Future<void> _onVisibilityChanged(
+    bool visible,
+    Emitter<CameraState> emit,
+  ) async {
+    _visible = visible;
+    // The camera can't keep recording in the background: the stream pauses.
+    if (!visible && state is CameraRecording) {
+      await _stopRecording(emit);
+    }
+    await _updatePreview();
   }
 
   void _onOpenCameraWithSettings(
@@ -186,22 +252,6 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
           settingsPanel: CameraSettingsPanel.none,
         ),
       );
-    }
-  }
-
-  Future<void> _onVideoRecordingEvent(
-    VideoRecordingEvent event,
-    Emitter<CameraState> emit,
-  ) async {
-    switch (event) {
-      case VideoRecordingStarted():
-        await _startRecording(emit);
-      case VideoRecordingLocked():
-        if (state case final CameraRecording recording) {
-          emit(recording.copyWith(isLocked: true));
-        }
-      case VideoRecordingStopped():
-        await _stopRecording(emit);
     }
   }
 
@@ -233,16 +283,34 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
           lastCaptured: ready.lastCaptured,
         ),
       );
+      _storageCheckTimer = Timer.periodic(
+        _storageCheckInterval,
+        (_) => add(const _RecordingStorageChecked()),
+      );
+    } on LowStorageException {
+      AppLogger.e('Not starting video recording: storage is low');
+      await _restoreAspectRatio();
+      emit(
+        CameraReady(
+          lastCaptured: ready.lastCaptured,
+          notice: CameraNotice.storageFull,
+        ),
+      );
     } catch (e) {
       AppLogger.e('Error starting video recording: $e');
       await _restoreAspectRatio();
     }
   }
 
-  Future<void> _stopRecording(Emitter<CameraState> emit) async {
+  Future<void> _stopRecording(
+    Emitter<CameraState> emit, {
+    CameraNotice? notice,
+  }) async {
     final recording = state;
     if (recording is! CameraRecording) return;
 
+    _storageCheckTimer?.cancel();
+    _storageCheckTimer = null;
     var lastCaptured = recording.lastCaptured;
     try {
       lastCaptured = await _repository.stopVideoRecording();
@@ -251,7 +319,24 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
       AppLogger.e('Error stopping video recording: $e');
     }
     await _restoreAspectRatio();
-    emit(CameraReady(lastCaptured: lastCaptured));
+    emit(CameraReady(lastCaptured: lastCaptured, notice: notice));
+  }
+
+  /// Stops (and saves) the recording when storage runs low, before the disk
+  /// fills up.
+  Future<void> _checkRecordingStorage(Emitter<CameraState> emit) async {
+    if (state is! CameraRecording) return;
+    try {
+      if (!await _repository.isStorageLow()) return;
+    } catch (e) {
+      AppLogger.e('Error checking storage while recording: $e');
+      return;
+    }
+    AppLogger.e('Storage is running low: stopping the recording');
+    await _stopRecording(
+      emit,
+      notice: CameraNotice.recordingStoppedStorageFull,
+    );
   }
 
   Future<void> _restoreAspectRatio() async {
@@ -265,10 +350,7 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
     }
   }
 
-  Future<void> _onCameraDisposed(
-    CameraDisposed event,
-    Emitter<CameraState> emit,
-  ) async {
+  Future<void> _dispose(Emitter<CameraState> emit) async {
     if (state is CameraRecording) {
       await _stopRecording(emit);
     }
@@ -278,6 +360,8 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
 
   @override
   Future<void> close() async {
+    _storageCheckTimer?.cancel();
+    // Safe after CameraDisposed: the repository releases the camera once.
     await _repository.dispose();
     return super.close();
   }

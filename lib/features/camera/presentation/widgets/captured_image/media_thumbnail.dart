@@ -4,7 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:mechanix_camera/features/camera/model/captured_media.dart';
 
 /// A small preview of a photo or video, decoded at [width] x [height]. Videos
-/// get a play badge; a video without a thumbnail shows only the badge.
+/// get a play badge; without a thumbnail (or if it can't be read) the tile is
+/// plain.
 class MediaThumbnail extends StatelessWidget {
   const MediaThumbnail({
     super.key,
@@ -21,6 +22,9 @@ class MediaThumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     final thumbnail = media.thumbnailPath;
     final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final placeholder = ColoredBox(
+      color: Theme.of(context).colorScheme.surfaceContainer,
+    );
 
     return SizedBox(
       width: width,
@@ -37,9 +41,10 @@ class MediaThumbnail extends StatelessWidget {
                 policy: ResizeImagePolicy.fit,
               ),
               fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => placeholder,
             )
           else
-            ColoredBox(color: Theme.of(context).colorScheme.surfaceContainer),
+            placeholder,
           if (media.isVideo)
             Center(
               child: Icon(

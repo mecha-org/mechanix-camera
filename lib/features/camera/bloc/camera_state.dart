@@ -11,16 +11,29 @@ final class CameraInitial extends CameraState {}
 
 final class CameraLoading extends CameraState {}
 
+/// A message for the user about what the camera just did or refused.
+enum CameraNotice {
+  /// A photo or recording was refused: storage is almost full.
+  storageFull,
+
+  /// The recording was stopped and saved: storage is almost full.
+  recordingStoppedStorageFull,
+}
+
 final class CameraReady extends CameraState {
   /// The newest photo or video, for the gallery button.
   final CapturedMedia? lastCaptured;
   final bool isSettingsOpen;
   final CameraSettingsPanel settingsPanel;
 
+  /// Shown once, when this state is entered; [copyWith] drops it.
+  final CameraNotice? notice;
+
   const CameraReady({
     this.lastCaptured,
     this.isSettingsOpen = false,
     this.settingsPanel = CameraSettingsPanel.none,
+    this.notice,
   });
 
   CameraReady copyWith({
@@ -36,7 +49,12 @@ final class CameraReady extends CameraState {
   }
 
   @override
-  List<Object?> get props => [lastCaptured, isSettingsOpen, settingsPanel];
+  List<Object?> get props => [
+    lastCaptured,
+    isSettingsOpen,
+    settingsPanel,
+    notice,
+  ];
 }
 
 final class CameraCaptureInProgress extends CameraState {}

@@ -26,6 +26,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(FocusMode.auto);
     registerFallbackValue(ExposureMode.auto);
+    registerFallbackValue(CameraAspectRatio.ratio4x3);
   });
 
   setUp(() {
@@ -36,6 +37,8 @@ void main() {
     when(() => mockRepo.dispose()).thenAnswer((_) async {});
     when(() => mockRepo.setFocusMode(any())).thenAnswer((_) async {});
     when(() => mockRepo.setExposureMode(any())).thenAnswer((_) async {});
+    when(() => mockRepo.pausePreview()).thenAnswer((_) async {});
+    when(() => mockRepo.resumePreview()).thenAnswer((_) async {});
   });
 
   // ── Initial state ────────────────────────────────────────────────────────
@@ -413,10 +416,10 @@ void main() {
       expect: () => [],
     );
 
-    // ── droppable: only the first event is processed ─────────────────────
+    // ── In order: later requests find the gallery already open ───────────
 
     blocTest<CameraBloc, CameraState>(
-      'ignores subsequent LastCaptureImageRequested events while first is in progress (droppable)',
+      'ignores LastCaptureImageRequested events while the gallery is open',
       build: () {
         when(() => mockRepo.getAllStoredMedia()).thenAnswer((_) async {
           await Future.delayed(const Duration(milliseconds: 50));
@@ -713,6 +716,35 @@ void main() {
   // =========================================================================
   group('CameraDisposed', () {
     blocTest<CameraBloc, CameraState>(
+      'a dispose queued behind a recording start saves the recording first',
+      build: () {
+        when(
+          () => mockRepo.getVideoAspectRatios(),
+        ).thenAnswer((_) async => {CameraAspectRatio.ratio4x3});
+        when(() => mockRepo.aspectRatio).thenReturn(CameraAspectRatio.ratio4x3);
+        when(() => mockRepo.startVideoRecording()).thenAnswer((_) async {});
+        when(
+          () => mockRepo.stopVideoRecording(),
+        ).thenAnswer((_) async => const CapturedMedia.video('video.mp4'));
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CameraReady(),
+      act: (bloc) => bloc
+        ..add(const VideoRecordingStarted())
+        ..add(CameraDisposed()),
+      expect: () => [
+        isA<CameraRecording>(),
+        isA<CameraReady>(),
+        isA<CameraInitial>(),
+      ],
+      verify: (_) => verifyInOrder([
+        () => mockRepo.startVideoRecording(),
+        () => mockRepo.stopVideoRecording(),
+        () => mockRepo.dispose(),
+      ]),
+    );
+
+    blocTest<CameraBloc, CameraState>(
       'calls repository.dispose() and emits CameraInitial',
       build: () => CameraBloc(mockRepo),
       seed: () => const CameraReady(),
@@ -731,6 +763,306 @@ void main() {
       act: (bloc) => bloc.add(CameraDisposed()),
       expect: () => [isA<CameraInitial>()],
     );
+  });
+
+  // =========================================================================
+  group('camera stream pause and resume', () {
+    const photo = CapturedMedia.photo('photo.jpg');
+    const video = CapturedMedia.video('video.mp4');
+
+    void stubRecording() {
+      when(
+        () => mockRepo.getVideoAspectRatios(),
+      ).thenAnswer((_) async => {CameraAspectRatio.ratio4x3});
+      when(() => mockRepo.aspectRatio).thenReturn(CameraAspectRatio.ratio4x3);
+      when(() => mockRepo.startVideoRecording()).thenAnswer((_) async {});
+      when(() => mockRepo.stopVideoRecording()).thenAnswer((_) async => video);
+    }
+
+    blocTest<CameraBloc, CameraState>(
+      'opening the gallery pauses the stream',
+      build: () {
+        when(() => mockRepo.controller).thenReturn(mockController);
+        when(() => mockRepo.getAllStoredMedia()).thenAnswer((_) async => []);
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CameraReady(lastCaptured: photo),
+      act: (bloc) => bloc.add(LastCaptureImageRequested()),
+      expect: () => [isA<CapturedImagePreview>()],
+      verify: (_) {
+        verify(() => mockRepo.pausePreview()).called(1);
+        verifyNever(() => mockRepo.resumePreview());
+      },
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'closing the gallery resumes the stream',
+      build: () {
+        when(() => mockRepo.controller).thenReturn(mockController);
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CapturedImagePreview(selected: photo, media: []),
+      act: (bloc) => bloc.add(CloseImagePreview()),
+      expect: () => [isA<CameraReady>()],
+      verify: (_) => verify(() => mockRepo.resumePreview()).called(1),
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'closing the gallery while the app is hidden keeps the stream paused',
+      build: () {
+        when(() => mockRepo.controller).thenReturn(mockController);
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CapturedImagePreview(selected: photo, media: []),
+      act: (bloc) => bloc
+        ..add(const CameraVisibilityChanged(visible: false))
+        ..add(CloseImagePreview()),
+      expect: () => [isA<CameraReady>()],
+      verify: (_) {
+        verify(() => mockRepo.pausePreview()).called(2);
+        verifyNever(() => mockRepo.resumePreview());
+      },
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'hiding the app pauses the stream and showing it resumes',
+      build: () {
+        when(() => mockRepo.controller).thenReturn(mockController);
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CameraReady(),
+      act: (bloc) => bloc
+        ..add(const CameraVisibilityChanged(visible: false))
+        ..add(const CameraVisibilityChanged(visible: true)),
+      expect: () => [],
+      verify: (_) => verifyInOrder([
+        () => mockRepo.pausePreview(),
+        () => mockRepo.resumePreview(),
+      ]),
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'showing the app with the gallery open keeps the stream paused',
+      build: () {
+        when(() => mockRepo.controller).thenReturn(mockController);
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CapturedImagePreview(selected: photo, media: []),
+      act: (bloc) => bloc.add(const CameraVisibilityChanged(visible: true)),
+      verify: (_) {
+        verify(() => mockRepo.pausePreview()).called(1);
+        verifyNever(() => mockRepo.resumePreview());
+      },
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'hiding the app while recording saves the recording, then pauses',
+      build: () {
+        stubRecording();
+        when(() => mockRepo.controller).thenReturn(mockController);
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CameraReady(),
+      act: (bloc) => bloc
+        ..add(const VideoRecordingStarted())
+        ..add(const CameraVisibilityChanged(visible: false)),
+      expect: () => [
+        isA<CameraRecording>(),
+        isA<CameraReady>().having((s) => s.lastCaptured, 'lastCaptured', video),
+      ],
+      verify: (_) => verifyInOrder([
+        () => mockRepo.startVideoRecording(),
+        () => mockRepo.stopVideoRecording(),
+        () => mockRepo.pausePreview(),
+      ]),
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'a gallery request queued behind a recording start finds it recording',
+      build: () {
+        stubRecording();
+        when(() => mockRepo.controller).thenReturn(mockController);
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CameraReady(lastCaptured: photo),
+      act: (bloc) => bloc
+        ..add(const VideoRecordingStarted())
+        ..add(LastCaptureImageRequested()),
+      expect: () => [isA<CameraRecording>()],
+      verify: (_) {
+        verifyNever(() => mockRepo.getAllStoredMedia());
+        verifyNever(() => mockRepo.pausePreview());
+      },
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'a failed pause still opens the gallery',
+      build: () {
+        when(() => mockRepo.controller).thenReturn(mockController);
+        when(() => mockRepo.getAllStoredMedia()).thenAnswer((_) async => []);
+        when(() => mockRepo.pausePreview()).thenThrow(Exception('busy'));
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CameraReady(lastCaptured: photo),
+      act: (bloc) => bloc.add(LastCaptureImageRequested()),
+      expect: () => [isA<CapturedImagePreview>()],
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'does not pause or resume without a camera',
+      build: () {
+        when(() => mockRepo.controller).thenReturn(null);
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CameraError('no camera'),
+      act: (bloc) => bloc.add(const CameraVisibilityChanged(visible: false)),
+      expect: () => [],
+      verify: (_) {
+        verifyNever(() => mockRepo.pausePreview());
+        verifyNever(() => mockRepo.resumePreview());
+      },
+    );
+  });
+
+  // =========================================================================
+  group('storage check while recording', () {
+    const video = CapturedMedia.video('video.mp4');
+    const interval = Duration(milliseconds: 10);
+
+    setUp(() {
+      when(
+        () => mockRepo.getVideoAspectRatios(),
+      ).thenAnswer((_) async => {CameraAspectRatio.ratio4x3});
+      when(() => mockRepo.aspectRatio).thenReturn(CameraAspectRatio.ratio4x3);
+      when(() => mockRepo.startVideoRecording()).thenAnswer((_) async {});
+      when(() => mockRepo.stopVideoRecording()).thenAnswer((_) async => video);
+    });
+
+    blocTest<CameraBloc, CameraState>(
+      'stops and saves the recording when storage runs low',
+      build: () {
+        when(() => mockRepo.isStorageLow()).thenAnswer((_) async => true);
+        return CameraBloc(mockRepo, storageCheckInterval: interval);
+      },
+      seed: () => const CameraReady(),
+      act: (bloc) => bloc.add(const VideoRecordingStarted()),
+      wait: const Duration(milliseconds: 100),
+      expect: () => [
+        isA<CameraRecording>(),
+        isA<CameraReady>()
+            .having((s) => s.lastCaptured, 'lastCaptured', video)
+            .having(
+              (s) => s.notice,
+              'notice',
+              CameraNotice.recordingStoppedStorageFull,
+            ),
+      ],
+      // The checks stop with the recording.
+      verify: (_) {
+        verify(() => mockRepo.isStorageLow()).called(1);
+        verify(() => mockRepo.stopVideoRecording()).called(1);
+      },
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'keeps recording while there is enough storage',
+      build: () {
+        when(() => mockRepo.isStorageLow()).thenAnswer((_) async => false);
+        return CameraBloc(mockRepo, storageCheckInterval: interval);
+      },
+      seed: () => const CameraReady(),
+      act: (bloc) => bloc.add(const VideoRecordingStarted()),
+      wait: const Duration(milliseconds: 100),
+      expect: () => [isA<CameraRecording>()],
+      verify: (_) {
+        verify(() => mockRepo.isStorageLow()).called(greaterThanOrEqualTo(2));
+        verifyNever(() => mockRepo.stopVideoRecording());
+      },
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'keeps recording when storage can not be checked',
+      build: () {
+        when(() => mockRepo.isStorageLow()).thenThrow(Exception('df failed'));
+        return CameraBloc(mockRepo, storageCheckInterval: interval);
+      },
+      seed: () => const CameraReady(),
+      act: (bloc) => bloc.add(const VideoRecordingStarted()),
+      wait: const Duration(milliseconds: 50),
+      expect: () => [isA<CameraRecording>()],
+      verify: (_) => verifyNever(() => mockRepo.stopVideoRecording()),
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'stops checking after the recording is stopped',
+      build: () {
+        when(() => mockRepo.isStorageLow()).thenAnswer((_) async => false);
+        return CameraBloc(mockRepo, storageCheckInterval: interval);
+      },
+      seed: () => const CameraReady(),
+      act: (bloc) => bloc
+        ..add(const VideoRecordingStarted())
+        ..add(const VideoRecordingStopped()),
+      wait: const Duration(milliseconds: 50),
+      expect: () => [isA<CameraRecording>(), isA<CameraReady>()],
+      verify: (_) => verifyNever(() => mockRepo.isStorageLow()),
+    );
+  });
+
+  // =========================================================================
+  group('low storage notice', () {
+    const photo = CapturedMedia.photo('photo.jpg');
+
+    blocTest<CameraBloc, CameraState>(
+      'a photo refused for low storage keeps the camera ready with a notice',
+      build: () {
+        when(() => mockRepo.controller).thenReturn(mockController);
+        when(() => mockRepo.capture()).thenThrow(const LowStorageException());
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CameraReady(lastCaptured: photo),
+      act: (bloc) => bloc.add(CameraCaptureRequested()),
+      expect: () => [
+        isA<CameraCaptureInProgress>(),
+        const CameraReady(
+          lastCaptured: photo,
+          notice: CameraNotice.storageFull,
+        ),
+      ],
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'a recording refused for low storage shows a notice and restores the '
+      'aspect ratio',
+      build: () {
+        when(
+          () => mockRepo.getVideoAspectRatios(),
+        ).thenAnswer((_) async => {CameraAspectRatio.ratio4x3});
+        when(() => mockRepo.aspectRatio).thenReturn(CameraAspectRatio.ratio8x9);
+        when(() => mockRepo.setAspectRatio(any())).thenAnswer((_) async {});
+        when(
+          () => mockRepo.startVideoRecording(),
+        ).thenThrow(const LowStorageException());
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CameraReady(lastCaptured: photo),
+      act: (bloc) => bloc.add(const VideoRecordingStarted()),
+      expect: () => [
+        const CameraReady(
+          lastCaptured: photo,
+          notice: CameraNotice.storageFull,
+        ),
+      ],
+      verify: (_) => verifyInOrder([
+        () => mockRepo.setAspectRatio(CameraAspectRatio.ratio4x3),
+        () => mockRepo.setAspectRatio(CameraAspectRatio.ratio8x9),
+      ]),
+    );
+
+    test('copyWith drops the notice', () {
+      const ready = CameraReady(notice: CameraNotice.storageFull);
+      expect(ready.copyWith(isSettingsOpen: true).notice, isNull);
+    });
   });
 
   // =========================================================================

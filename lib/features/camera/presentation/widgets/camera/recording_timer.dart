@@ -30,20 +30,27 @@ class _Elapsed extends StatefulWidget {
 }
 
 class _ElapsedState extends State<_Elapsed> {
-  late final Timer _ticker;
+  Timer? _ticker;
 
   @override
   void initState() {
     super.initState();
-    _ticker = Timer.periodic(
-      const Duration(milliseconds: 250),
-      (_) => setState(() {}),
-    );
+    _scheduleTick();
+  }
+
+  /// Wakes up when the shown second changes, and not in between.
+  void _scheduleTick() {
+    final elapsed = DateTime.now().difference(widget.startedAt);
+    final untilNextSecond = 1000 - elapsed.inMilliseconds.remainder(1000);
+    _ticker = Timer(Duration(milliseconds: untilNextSecond), () {
+      setState(() {});
+      _scheduleTick();
+    });
   }
 
   @override
   void dispose() {
-    _ticker.cancel();
+    _ticker?.cancel();
     super.dispose();
   }
 

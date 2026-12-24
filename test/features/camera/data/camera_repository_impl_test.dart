@@ -573,6 +573,74 @@ void main() {
       );
     });
 
+    test('gives each video the thumbnail path kept for it', () async {
+      final video = fakeFile('$videosPath/2.mp4', DateTime(2026, 1, 2));
+
+      await IOOverrides.runZoned(
+        () async {
+          final results = await repo.getAllStoredMedia();
+          expect(
+            results.single.thumbnailPath,
+            repo.videoThumbnailPath('$videosPath/2.mp4'),
+          );
+        },
+        createDirectory: directories({
+          videosPath: [video],
+        }),
+      );
+    });
+
+    test('deletes thumbnails whose video is gone', () async {
+      final video = fakeFile('$videosPath/kept.mp4', DateTime(2026, 1, 2));
+      final thumbnails = File(repo.videoThumbnailPath('x.mp4')).parent.path;
+      final keptThumbnail = MockFile();
+      when(() => keptThumbnail.path).thenReturn('$thumbnails/kept.jpg');
+      final orphanThumbnail = MockFile();
+      when(() => orphanThumbnail.path).thenReturn('$thumbnails/gone.jpg');
+      when(
+        () => orphanThumbnail.delete(),
+      ).thenAnswer((_) async => orphanThumbnail);
+
+      await IOOverrides.runZoned(
+        () async {
+          await repo.getAllStoredMedia();
+          // The deletion runs in the background.
+          await pumpEventQueue();
+          verify(() => orphanThumbnail.delete()).called(1);
+          verifyNever(() => keptThumbnail.delete());
+        },
+        createDirectory: directories({
+          videosPath: [video],
+          thumbnails: [keptThumbnail, orphanThumbnail],
+        }),
+        createFile: (path) {
+          final file = MockFile();
+          when(() => file.path).thenReturn(path);
+          when(
+            () => file.exists(),
+          ).thenAnswer((_) async => path == '$videosPath/kept.mp4');
+          return file;
+        },
+      );
+    });
+
+    test('keeps every thumbnail when the videos folder is missing', () async {
+      final thumbnails = File(repo.videoThumbnailPath('x.mp4')).parent.path;
+      final thumbnail = MockFile();
+      when(() => thumbnail.path).thenReturn('$thumbnails/a.jpg');
+
+      await IOOverrides.runZoned(
+        () async {
+          await repo.getAllStoredMedia();
+          await pumpEventQueue();
+          verifyNever(() => thumbnail.delete());
+        },
+        createDirectory: directories({
+          thumbnails: [thumbnail],
+        }),
+      );
+    });
+
     test('returns newest first by modification time', () async {
       final older = fakeFile('$photosPath/older.jpg', DateTime(2026, 1, 1));
       final newest = fakeFile('$videosPath/newest.mp4', DateTime(2026, 1, 3));

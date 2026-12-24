@@ -23,23 +23,40 @@ class _VideoPlaybackState extends State<VideoPlayback> {
     File(widget.path),
   );
 
+  /// What the layout depends on. Position updates arrive several times a
+  /// second; only the play icon and times follow them.
+  ({bool initialized, bool failed}) _status = (
+    initialized: false,
+    failed: false,
+  );
+
   @override
   void initState() {
     super.initState();
+    _controller.addListener(_onValueChanged);
     _controller.initialize().then(
       (_) {
-        if (!mounted) return;
-        setState(() {});
-        _controller.play();
+        if (mounted) _controller.play();
       },
+      // Also when the player can't be created, which the controller's value
+      // doesn't report.
       onError: (_) {
-        if (mounted) setState(() {});
+        if (mounted) {
+          setState(() => _status = (initialized: false, failed: true));
+        }
       },
     );
   }
 
+  void _onValueChanged() {
+    final value = _controller.value;
+    final status = (initialized: value.isInitialized, failed: value.hasError);
+    if (status != _status) setState(() => _status = status);
+  }
+
   @override
   void dispose() {
+    _controller.removeListener(_onValueChanged);
     _controller.dispose();
     super.dispose();
   }
@@ -66,65 +83,72 @@ class _VideoPlaybackState extends State<VideoPlayback> {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<VideoPlayerValue>(
-      valueListenable: _controller,
-      builder: (context, value, _) {
-        if (value.hasError) {
-          return Center(
-            child: Text(AppLocalizations.of(context)!.videoPlaybackFailed),
-          );
-        }
-        if (!value.isInitialized) {
-          return const Center(child: CircularProgressIndicator());
-        }
+    if (_status.failed) {
+      return Center(
+        child: Text(AppLocalizations.of(context)!.videoPlaybackFailed),
+      );
+    }
+    if (!_status.initialized) {
+      return const Center(child: CircularProgressIndicator());
+    }
 
-        final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
-          fontFeatures: const [FontFeature.tabularFigures()],
+    final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    /// Rebuilds [build] with the controller's value as it changes.
+    Widget follow(Widget Function(VideoPlayerValue value) build) =>
+        ValueListenableBuilder<VideoPlayerValue>(
+          valueListenable: _controller,
+          builder: (context, value, _) => build(value),
         );
 
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _togglePlay,
-          child: Stack(
-            children: [
-              Center(
-                child: AspectRatio(
-                  aspectRatio: value.aspectRatio,
-                  child: VideoPlayer(_controller),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _togglePlay,
+      child: Stack(
+        children: [
+          Center(
+            child: AspectRatio(
+              aspectRatio: _controller.value.aspectRatio,
+              child: VideoPlayer(_controller),
+            ),
+          ),
+          follow(
+            (value) => value.isPlaying
+                ? const SizedBox.shrink()
+                : const Center(
+                    child: Icon(
+                      Icons.play_circle_fill,
+                      size: 72,
+                      color: Colors.white70,
+                    ),
+                  ),
+          ),
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: widget.bottomInset + 8,
+            child: Row(
+              children: [
+                follow(
+                  (value) => Text(_format(value.position), style: textStyle),
                 ),
-              ),
-              if (!value.isPlaying)
-                const Center(
-                  child: Icon(
-                    Icons.play_circle_fill,
-                    size: 72,
-                    color: Colors.white70,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: VideoProgressIndicator(
+                    _controller,
+                    allowScrubbing: true,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                 ),
-              Positioned(
-                left: 16,
-                right: 16,
-                bottom: widget.bottomInset + 8,
-                child: Row(
-                  children: [
-                    Text(_format(value.position), style: textStyle),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: VideoProgressIndicator(
-                        _controller,
-                        allowScrubbing: true,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(_format(value.duration), style: textStyle),
-                  ],
-                ),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Text(_format(_controller.value.duration), style: textStyle),
+              ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }

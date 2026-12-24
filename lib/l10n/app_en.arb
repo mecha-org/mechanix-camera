@@ -68,5 +68,13 @@
   "videoPlaybackFailed": "This video can't be played.",
   "@videoPlaybackFailed": {
     "description": "Shown in the gallery when a video fails to play"
+  },
+  "storageFull": "Storage is almost full. Free up space to take photos and videos.",
+  "@storageFull": {
+    "description": "Shown when a photo or recording is refused because storage is almost full"
+  },
+  "recordingStoppedStorageFull": "Recording stopped and saved: storage is almost full.",
+  "@recordingStoppedStorageFull": {
+    "description": "Shown when a recording is stopped because storage is almost full"
   }
 }

@@ -11,13 +11,34 @@ class CameraInitialized extends CameraEvent {
   const CameraInitialized();
 }
 
-class CameraDisposed extends CameraEvent {}
+/// Events that start or stop the camera stream or a recording. They are
+/// handled one at a time, in order, so a pause can't run in the middle of a
+/// recording start, for example.
+sealed class CameraSessionEvent extends CameraEvent {
+  const CameraSessionEvent();
+}
+
+/// Stops any recording and releases the camera.
+class CameraDisposed extends CameraSessionEvent {}
 
 class CameraCaptureRequested extends CameraEvent {}
 
-class LastCaptureImageRequested extends CameraEvent {}
+/// Opens the gallery; the camera stream pauses while it is open.
+class LastCaptureImageRequested extends CameraSessionEvent {}
 
-class CloseImagePreview extends CameraEvent {}
+/// Closes the gallery; the camera stream resumes.
+class CloseImagePreview extends CameraSessionEvent {}
+
+/// The app was shown or hidden. While hidden, any recording stops and the
+/// camera stream pauses.
+class CameraVisibilityChanged extends CameraSessionEvent {
+  final bool visible;
+
+  const CameraVisibilityChanged({required this.visible});
+
+  @override
+  List<Object> get props => [visible];
+}
 
 class OpenCameraWithSettings extends CameraEvent {
   final CameraSettingsPanel settingsPanel;
@@ -48,8 +69,13 @@ class CameraCapturedImageSelected extends CameraEvent {
   List<Object> get props => [media];
 }
 
+/// While recording: time to check that storage isn't running out.
+class _RecordingStorageChecked extends CameraSessionEvent {
+  const _RecordingStorageChecked();
+}
+
 /// Hold-to-record: the capture button was held long enough to record.
-sealed class VideoRecordingEvent extends CameraEvent {
+sealed class VideoRecordingEvent extends CameraSessionEvent {
   const VideoRecordingEvent();
 }
 

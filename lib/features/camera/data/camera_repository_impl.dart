@@ -212,24 +212,47 @@ class CameraRepositoryImpl implements CameraRepository {
   /// Where the thumbnail of the video at [videoPath] is kept: the user's
   /// cache directory, named after the video.
   String videoThumbnailPath(String videoPath) {
-    final env = Platform.environment;
-    final cacheHome = env['XDG_CACHE_HOME']?.isNotEmpty == true
-        ? env['XDG_CACHE_HOME']!
-        : getDefaultStoragePath('/.cache');
     final name = videoPath.split('/').last;
     final base = name.contains('.')
         ? name.substring(0, name.lastIndexOf('.'))
         : name;
-    return '$cacheHome${AppConstants.thumbnailCachePath}/$base.jpg';
+    return '$_thumbnailDirectory/$base.jpg';
   }
 
-  CapturedMedia _videoMedia(String path) {
-    final thumbnail = videoThumbnailPath(path);
-    return CapturedMedia.video(
-      path,
-      thumbnailPath: File(thumbnail).existsSync() ? thumbnail : null,
-    );
+  /// Where video thumbnails are kept, in the user's cache directory.
+  String get _thumbnailDirectory {
+    final env = Platform.environment;
+    final cacheHome = env['XDG_CACHE_HOME']?.isNotEmpty == true
+        ? env['XDG_CACHE_HOME']!
+        : getDefaultStoragePath('/.cache');
+    return '$cacheHome${AppConstants.thumbnailCachePath}';
   }
+
+  /// Deletes the thumbnails of videos that are gone from [videoDirectory]
+  /// (e.g. deleted in a file manager).
+  Future<void> _deleteOrphanThumbnails(String videoDirectory) async {
+    try {
+      final directory = Directory(_thumbnailDirectory);
+      if (!await directory.exists()) return;
+      await for (final entity in directory.list()) {
+        if (entity is! File || !entity.path.endsWith('.jpg')) continue;
+        final name = entity.path.split('/').last;
+        final base = name.substring(0, name.length - '.jpg'.length);
+        // Checked one by one, just before deleting: a recording saved
+        // meanwhile keeps its thumbnail.
+        if (!await File('$videoDirectory/$base.mp4').exists()) {
+          await entity.delete();
+        }
+      }
+    } on FileSystemException catch (e) {
+      AppLogger.e('Error deleting old video thumbnails: $e');
+    }
+  }
+
+  /// The video's thumbnail is not checked here, as the gallery lists every
+  /// video: one that is missing shows as a plain tile.
+  CapturedMedia _videoMedia(String path) =>
+      CapturedMedia.video(path, thumbnailPath: videoThumbnailPath(path));
 
   @override
   Future<List<CapturedMedia>> getAllStoredMedia() async {
@@ -237,14 +260,21 @@ class CameraRepositoryImpl implements CameraRepository {
       getDefaultStoragePath(AppConstants.storagePath),
       '.jpg',
     );
-    final videos = await _listFiles(
-      getDefaultStoragePath(AppConstants.videoStoragePath),
-      '.mp4',
-    );
+    final videoDirectory = getDefaultStoragePath(AppConstants.videoStoragePath);
+    final videos = await _listFiles(videoDirectory, '.mp4');
+    // Only when the videos could be listed: a missing folder isn't proof
+    // that the videos are gone. In the background; the gallery doesn't wait.
+    if (await Directory(videoDirectory).exists()) {
+      unawaited(_deleteOrphanThumbnails(videoDirectory));
+    }
 
     final files = [...photos, ...videos];
+    // Read together, not one file after another.
+    final times = await Future.wait([
+      for (final file in files) file.lastModified(),
+    ]);
     final modified = {
-      for (final file in files) file.path: await file.lastModified(),
+      for (var i = 0; i < files.length; i++) files[i].path: times[i],
     };
     files.sort((a, b) => modified[b.path]!.compareTo(modified[a.path]!));
 
@@ -267,9 +297,23 @@ class CameraRepositoryImpl implements CameraRepository {
   }
 
   @override
+  Future<void> pausePreview() async {
+    isCameraControllerInitialized();
+    await _controller!.pausePreview();
+  }
+
+  @override
+  Future<void> resumePreview() async {
+    isCameraControllerInitialized();
+    await _controller!.resumePreview();
+  }
+
+  @override
   Future<void> dispose() async {
-    await _controller?.dispose();
+    // Cleared first, so a second dispose() while this one runs does nothing.
+    final controller = _controller;
     _controller = null;
+    await controller?.dispose();
   }
 
   void isCameraControllerInitialized() {
@@ -279,25 +323,33 @@ class CameraRepositoryImpl implements CameraRepository {
     }
   }
 
+  /// Throws [LowStorageException] if free storage is low.
   Future<void> checkStorage() async {
-    final result = await Process.run('df', ['-k', '/']);
+    if (await isStorageLow()) {
+      throw const LowStorageException();
+    }
+  }
 
-    if (result.exitCode == 0) {
-      final lines = result.stdout.toString().trim().split('\n');
+  @override
+  Future<bool> isStorageLow() async {
+    final availableKb = await availableStorageKb();
+    AppLogger.i('Available storage: $availableKb KB');
+    return availableKb < AppConstants.minimumFreeStorageKb;
+  }
 
-      final columns = lines[1].split(RegExp(r'\s+'));
-
-      final availableKb = int.parse(columns[3]);
-
-      AppLogger.i('Available storage:  ${availableKb.toStringAsFixed(2)} KB');
-
-      if (availableKb < AppConstants.minimumStorageRequired) {
-        throw Exception('Low storage space');
-      }
-    } else {
+  /// Free space, in KB, on the filesystem holding the home directory, where
+  /// photos and videos are written (the camera's cache folder and the
+  /// Pictures and Videos folders).
+  Future<int> availableStorageKb() async {
+    // -P: one line per filesystem, in the POSIX column order.
+    final result = await Process.run('df', ['-Pk', getDefaultStoragePath('')]);
+    if (result.exitCode != 0) {
       AppLogger.e('Error: ${result.stderr}');
       throw Exception('Error: ${result.stderr}');
     }
+    final lines = result.stdout.toString().trim().split('\n');
+    final columns = lines.last.split(RegExp(r'\s+'));
+    return int.parse(columns[3]);
   }
 
   /// [path] under the home directory, e.g. [AppConstants.storagePath].

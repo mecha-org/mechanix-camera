@@ -5,12 +5,58 @@ import 'package:mechanix_camera/features/camera/presentation/widgets/camera/came
 import 'package:mechanix_camera/features/camera/presentation/widgets/camera/camera_preview.dart';
 import 'package:mechanix_camera/features/camera/presentation/widgets/camera/settings_bar.dart';
 import 'package:mechanix_camera/features/camera/presentation/widgets/camera/recording_timer.dart';
+import 'package:mechanix_camera/l10n/app_localizations.dart';
 
-class CameraScreen extends StatelessWidget {
+class CameraScreen extends StatefulWidget {
   const CameraScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  State<CameraScreen> createState() => _CameraScreenState();
+}
+
+class _CameraScreenState extends State<CameraScreen> {
+  /// Pauses the camera while the app is hidden.
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    final bloc = context.read<CameraBloc>();
+    _lifecycle = AppLifecycleListener(
+      onHide: () => bloc.add(const CameraVisibilityChanged(visible: false)),
+      onShow: () => bloc.add(const CameraVisibilityChanged(visible: true)),
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  void _showNotice(CameraNotice notice) {
+    final l10n = AppLocalizations.of(context)!;
+    final message = switch (notice) {
+      CameraNotice.storageFull => l10n.storageFull,
+      CameraNotice.recordingStoppedStorageFull =>
+        l10n.recordingStoppedStorageFull,
+    };
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) => BlocListener<CameraBloc, CameraState>(
+    listenWhen: (previous, current) =>
+        current is CameraReady && current.notice != null && previous != current,
+    listener: (context, state) => _showNotice((state as CameraReady).notice!),
+    child: _buildScreen(context),
+  );
+
+  Widget _buildScreen(BuildContext context) => Scaffold(
     body: Stack(
       children: [
         const Positioned.fill(child: CameraPreviewWidget()),
