@@ -13,6 +13,8 @@ class AspectRatioBar extends StatelessWidget {
     switch (aspectRatio) {
       case CameraAspectRatio.ratio8x9:
         return l10n.aspectRatio89;
+      case CameraAspectRatio.ratioFull:
+        return l10n.aspectRatioFull;
       case CameraAspectRatio.ratio4x3:
         return l10n.aspectRatio43;
       case CameraAspectRatio.ratio16x9:
