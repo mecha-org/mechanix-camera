@@ -51,6 +51,12 @@ class OpenCameraWithSettings extends CameraEvent {
 
 class CloseCameraWithSettings extends CameraEvent {}
 
+/// The user was shown [CameraReady.notice]: clear it, so the same notice
+/// shows again next time (an identical state would not be emitted).
+class CameraNoticeShown extends CameraEvent {
+  const CameraNoticeShown();
+}
+
 class GetAllStoredImages extends CameraEvent {
   final List<File> files;
 

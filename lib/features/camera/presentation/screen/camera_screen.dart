@@ -52,7 +52,10 @@ class _CameraScreenState extends State<CameraScreen> {
   Widget build(BuildContext context) => BlocListener<CameraBloc, CameraState>(
     listenWhen: (previous, current) =>
         current is CameraReady && current.notice != null && previous != current,
-    listener: (context, state) => _showNotice((state as CameraReady).notice!),
+    listener: (context, state) {
+      _showNotice((state as CameraReady).notice!);
+      context.read<CameraBloc>().add(const CameraNoticeShown());
+    },
     child: _buildScreen(context),
   );
 

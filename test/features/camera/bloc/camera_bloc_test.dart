@@ -1059,6 +1059,47 @@ void main() {
       ]),
     );
 
+    blocTest<CameraBloc, CameraState>(
+      'a second refused recording shows the notice again once it was shown',
+      build: () {
+        when(
+          () => mockRepo.getVideoAspectRatios(),
+        ).thenAnswer((_) async => {CameraAspectRatio.ratio4x3});
+        when(() => mockRepo.aspectRatio).thenReturn(CameraAspectRatio.ratio4x3);
+        when(
+          () => mockRepo.startVideoRecording(),
+        ).thenThrow(const LowStorageException());
+        return CameraBloc(mockRepo);
+      },
+      seed: () => const CameraReady(lastCaptured: photo),
+      act: (bloc) async {
+        bloc.add(const VideoRecordingStarted());
+        await Future<void>.delayed(Duration.zero);
+        bloc.add(const CameraNoticeShown());
+        await Future<void>.delayed(Duration.zero);
+        bloc.add(const VideoRecordingStarted());
+      },
+      expect: () => [
+        const CameraReady(
+          lastCaptured: photo,
+          notice: CameraNotice.storageFull,
+        ),
+        const CameraReady(lastCaptured: photo),
+        const CameraReady(
+          lastCaptured: photo,
+          notice: CameraNotice.storageFull,
+        ),
+      ],
+    );
+
+    blocTest<CameraBloc, CameraState>(
+      'CameraNoticeShown does nothing without a notice',
+      build: () => CameraBloc(mockRepo),
+      seed: () => const CameraReady(lastCaptured: photo),
+      act: (bloc) => bloc.add(const CameraNoticeShown()),
+      expect: () => [],
+    );
+
     test('copyWith drops the notice', () {
       const ready = CameraReady(notice: CameraNotice.storageFull);
       expect(ready.copyWith(isSettingsOpen: true).notice, isNull);

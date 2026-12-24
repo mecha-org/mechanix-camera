@@ -56,6 +56,7 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
       transformer: droppable(),
     );
     on<CameraCapturedImageSelected>(_onCapturedImageSelected);
+    on<CameraNoticeShown>(_onNoticeShown);
     // In order: e.g. a stop queued behind a slow start (aspect ratio switch)
     // runs after it, and the gallery can't pause the stream mid-start.
     on<CameraSessionEvent>(_onSessionEvent, transformer: sequential());
@@ -225,6 +226,13 @@ class CameraBloc extends Bloc<CameraEvent, CameraState> {
       await _stopRecording(emit);
     }
     await _updatePreview();
+  }
+
+  void _onNoticeShown(CameraNoticeShown event, Emitter<CameraState> emit) {
+    // copyWith drops the notice.
+    if (state case final CameraReady ready when ready.notice != null) {
+      emit(ready.copyWith());
+    }
   }
 
   void _onOpenCameraWithSettings(
