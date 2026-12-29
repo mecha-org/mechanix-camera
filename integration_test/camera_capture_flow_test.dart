@@ -39,7 +39,10 @@ void main() {
       when(() => mockRepo.initialize()).thenAnswer((_) async => mockController);
       when(() => mockRepo.controller).thenReturn(mockController);
       when(() => mockRepo.dispose()).thenAnswer((_) async {});
-      when(() => mockRepo.getAllStoredImages()).thenAnswer((_) async => []);
+      when(() => mockRepo.getAllStoredMedia()).thenAnswer((_) async => []);
+      when(
+        () => mockRepo.aspectRatioChanges,
+      ).thenAnswer((_) => const Stream.empty());
       when(() => mockRepo.setFocusMode(any())).thenAnswer((_) async {});
       when(() => mockRepo.setExposureMode(any())).thenAnswer((_) async {});
 
@@ -47,7 +50,7 @@ void main() {
       const controllerValue = CameraValue(
         isInitialized: true,
         errorDescription: null,
-        previewSize: const Size(1920, 1080),
+        previewSize: Size(1920, 1080),
         isRecordingVideo: false,
         isTakingPicture: false,
         isStreamingImages: false,

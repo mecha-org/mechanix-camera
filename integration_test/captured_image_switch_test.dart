@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mechanix_camera/features/camera/data/camera_repository.dart';
+import 'package:mechanix_camera/features/camera/model/captured_media.dart';
 import 'package:mechanix_camera/features/camera/presentation/screen/camera_screen.dart';
 import 'package:mechanix_camera/features/camera/presentation/widgets/camera/capture_button.dart';
 import 'package:mechanix_camera/features/camera/presentation/widgets/camera/capture_image_button.dart';
@@ -55,10 +56,13 @@ void main() {
       when(() => mockRepo.setFocusMode(any())).thenAnswer((_) async {});
       when(() => mockRepo.setExposureMode(any())).thenAnswer((_) async {});
 
-      // Stub getAllStoredImages to return our dummies
+      // Stub getAllStoredMedia to return our dummies
+      when(() => mockRepo.getAllStoredMedia()).thenAnswer(
+        (_) async => [for (final file in dummyFiles) CapturedMedia.photo(file.path)],
+      );
       when(
-        () => mockRepo.getAllStoredImages(),
-      ).thenAnswer((_) async => dummyFiles);
+        () => mockRepo.aspectRatioChanges,
+      ).thenAnswer((_) => const Stream.empty());
 
       const controllerValue = CameraValue(
         isInitialized: true,

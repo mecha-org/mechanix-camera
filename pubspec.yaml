@@ -1,5 +1,5 @@
 name: mechanix_camera
-description: "A new Flutter project."
+description: "Camera app for Mechanix devices: photos, videos and gallery."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: "none" # Remove this line if you wish to publish to pub.dev
@@ -39,11 +39,15 @@ dependencies:
   camera: ^0.12.0+1
   camera_elinux:
     git:
-      url: https://github.com/ojas-mecha/flutter-elinux-plugins.git
+      url: https://github.com/mineshp-mecha/flutter-elinux-plugins.git
       path: packages/camera
-      ref: main
-  # camera_elinux:
-  #   path: /home/ojash/mecha/flutter-elinux-plugins/packages/camera
+      ref: feat/camera
+  video_player: ^2.10.0
+  video_player_elinux:
+    git:
+      url: https://github.com/mineshp-mecha/flutter-elinux-plugins.git
+      path: packages/video_player
+      ref: feat/camera
 
   bloc: ^9.2.0
   bloc_concurrency: ^0.3.0

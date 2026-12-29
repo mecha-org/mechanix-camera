@@ -9,6 +9,8 @@ on:
       - "pubspec.yaml"
       - "lib/**"
       - "elinux/**"
+      - "org.mechanix.camera.desktop"
+      - "org.mechanix.camera.metainfo.xml"
 
 env:
   FLUTTER_ELINUX_VERSION: "3.47.1"
@@ -76,7 +78,8 @@ jobs:
           dnf -y install git tar unzip xz curl jq which findutils python3 file \
             clang cmake ninja-build pkgconf-pkg-config gcc-c++ \
             wayland-devel libxkbcommon-devel mesa-libEGL-devel mesa-libGLES-devel \
-            gstreamer1-devel gstreamer1-plugins-base-devel
+            gstreamer1-devel gstreamer1-plugins-base-devel \
+            appstream desktop-file-utils
 
       - name: Install nfpm
         run: |
@@ -93,6 +96,12 @@ jobs:
 
       - name: Setup | Checkout
         uses: actions/checkout@v4
+
+      # The app store lists the app from this metainfo, so a broken file fails the build.
+      - name: Validate desktop entry and AppStream metainfo
+        run: |
+          desktop-file-validate org.mechanix.camera.desktop
+          appstreamcli validate --no-net --pedantic org.mechanix.camera.metainfo.xml
 
       - name: Install Flutter eLinux Toolchain
         run: |

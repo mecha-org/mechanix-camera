@@ -11,6 +11,9 @@ final class CameraSettingsState extends Equatable {
   final double exposureOffset;
   final double zoomLevel;
 
+  /// Must match the camera plugin's default (8:9) until changed.
+  final CameraAspectRatio aspectRatio;
+
   const CameraSettingsState({
     this.orientation = DeviceOrientation.landscapeRight,
     this.maxExposureOffset = 0,
@@ -21,6 +24,7 @@ final class CameraSettingsState extends Equatable {
     this.exposureMode = ExposureMode.auto,
     this.exposureOffset = 0,
     this.zoomLevel = 1,
+    this.aspectRatio = CameraAspectRatio.ratio8x9,
   });
 
   CameraSettingsState copyWith({
@@ -33,6 +37,7 @@ final class CameraSettingsState extends Equatable {
     ExposureMode? exposureMode,
     double? exposureOffset,
     double? zoomLevel,
+    CameraAspectRatio? aspectRatio,
   }) {
     return CameraSettingsState(
       orientation: orientation ?? this.orientation,
@@ -44,6 +49,7 @@ final class CameraSettingsState extends Equatable {
       exposureMode: exposureMode ?? this.exposureMode,
       exposureOffset: exposureOffset ?? this.exposureOffset,
       zoomLevel: zoomLevel ?? this.zoomLevel,
+      aspectRatio: aspectRatio ?? this.aspectRatio,
     );
   }
 
@@ -58,5 +64,6 @@ final class CameraSettingsState extends Equatable {
     exposureMode,
     exposureOffset,
     zoomLevel,
+    aspectRatio,
   ];
 }

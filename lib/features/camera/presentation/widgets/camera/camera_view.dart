@@ -59,9 +59,15 @@ class _CameraViewState extends State<CameraView> {
 
     _focusVisible.value = true;
 
-    final normalized = Offset(
-      details.localPosition.dx / constraints.maxWidth,
-      details.localPosition.dy / constraints.maxHeight,
+    if (!mounted ||
+        context.read<CameraBloc>().controller.value.previewSize == null) {
+      return;
+    }
+
+    final normalized = _toPreviewPoint(
+      details.localPosition,
+      constraints.biggest,
+      context.read<CameraSettingsBloc>().state.aspectRatio.value,
     );
 
     if (!mounted) return;
@@ -73,6 +79,63 @@ class _CameraViewState extends State<CameraView> {
       ..add(SetExposurePoint(point: normalized))
       ..add(const SetFocusMode(focusMode: FocusMode.auto))
       ..add(const SetExposureMode(exposureMode: ExposureMode.auto));
+  }
+
+  /// Where the preview sits in a [view]: centred, as large as fits, with
+  /// the selected aspect ratio.
+  static Rect _previewRect(Size view, double aspectRatio) {
+    var width = view.width;
+    var height = width / aspectRatio;
+    if (height > view.height) {
+      height = view.height;
+      width = height * aspectRatio;
+    }
+    return Rect.fromLTWH(
+      (view.width - width) / 2,
+      (view.height - height) / 2,
+      width,
+      height,
+    );
+  }
+
+  /// Maps a tap in the view to a normalized (0..1) point in the preview as
+  /// shown. Camera frames arrive upright (libcamera rotates them), so this is
+  /// also the point in the frame the camera API expects.
+  Offset _toPreviewPoint(Offset tap, Size view, double aspectRatio) {
+    final rect = _previewRect(view, aspectRatio);
+    return Offset(
+      ((tap.dx - rect.left) / rect.width).clamp(0.0, 1.0),
+      ((tap.dy - rect.top) / rect.height).clamp(0.0, 1.0),
+    );
+  }
+
+  Widget _buildPreview(CameraController controller) {
+    return BlocSelector<
+      CameraSettingsBloc,
+      CameraSettingsState,
+      CameraAspectRatio
+    >(
+      selector: (state) => state.aspectRatio,
+      builder: (context, aspectRatio) {
+        return ValueListenableBuilder<CameraValue>(
+          valueListenable: controller,
+          builder: (context, value, _) {
+            if (!value.isInitialized) {
+              return const SizedBox.shrink();
+            }
+            // The camera stream already has this aspect ratio (libcamera crops
+            // to it) and arrives upright, so show it whole: what you see is
+            // what gets captured.
+            return Center(
+              child: AspectRatio(
+                aspectRatio: aspectRatio.value,
+                child: controller.buildPreview(),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -88,18 +151,16 @@ class _CameraViewState extends State<CameraView> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        CameraPreview(
-          bloc.controller,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (details) {
-                  _onTapDown(details, constraints);
-                },
-              );
-            },
-          ),
+        _buildPreview(bloc.controller),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            return GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: (details) {
+                _onTapDown(details, constraints);
+              },
+            );
+          },
         ),
         ValueListenableBuilder<bool>(
           valueListenable: _focusVisible,

@@ -41,6 +41,9 @@ void main() {
       when(() => mockRepo.setFocusMode(any())).thenAnswer((_) async {});
       when(() => mockRepo.setExposureMode(any())).thenAnswer((_) async {});
       when(() => mockRepo.setZoomLevel(any())).thenAnswer((_) async {});
+      when(
+        () => mockRepo.aspectRatioChanges,
+      ).thenAnswer((_) => const Stream.empty());
 
       const controllerValue = CameraValue(
         isInitialized: true,

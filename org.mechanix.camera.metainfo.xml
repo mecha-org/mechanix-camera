@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.mechanix.camera</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>BSD-3-Clause</project_license>
+
+  <name>Mechanix Camera</name>
+  <summary>Take photos and record videos</summary>
+  <developer id="so.mecha">
+    <name>Mecha</name>
+  </developer>
+
+  <description>
+    <p>
+      The camera app for Mechanix devices. Take photos and record videos
+      with the built-in camera, then look through them in the gallery.
+    </p>
+    <ul>
+      <li>Photos and videos</li>
+      <li>Aspect ratios: 4:3, 16:9, 1:1 and full screen</li>
+      <li>Zoom</li>
+      <li>Gallery with video playback</li>
+      <li>Warns before storage runs out, and saves a recording if it does</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">org.mechanix.camera.desktop</launchable>
+
+  <url type="homepage">https://github.com/mecha-org/mechanix-camera</url>
+  <url type="bugtracker">https://github.com/mecha-org/mechanix-camera/issues</url>
+  <url type="vcs-browser">https://github.com/mecha-org/mechanix-camera</url>
+
+  <categories>
+    <category>Graphics</category>
+    <category>Photography</category>
+  </categories>
+
+  <keywords>
+    <keyword>camera</keyword>
+    <keyword>photo</keyword>
+    <keyword>video</keyword>
+    <keyword>picture</keyword>
+    <keyword>record</keyword>
+  </keywords>
+
+  <provides>
+    <binary>mechanix_camera</binary>
+  </provides>
+
+  <!-- Built for handheld touch screens. -->
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>touch</control>
+    <control>pointing</control>
+  </supports>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="1.0.0" date="2026-12-29">
+      <description>
+        <p>First release in the app store.</p>
+      </description>
+    </release>
+  </releases>
+</component>

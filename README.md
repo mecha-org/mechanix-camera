@@ -73,3 +73,25 @@ flutter-elinux test
 ```bash
 flutter-elinux test integration_test/<test-file-name>
 ```
+
+## Camera pipeline
+IMX219 sensor (RAW10 Bayer)
+   │ MIPI CSI-2
+   ▼
+ISP (rkisp1): debayer, AWB/AE, scale to 1280×960, output NV12
+   │ DMA writes the frame into a DMA-BUF        ← the frame's only home in memory
+   ▼
+libcamera 0.8 + IPA (3A tuning)  ──►  libcamerasrc
+   │ GstBuffer that wraps the DMA-BUF (a file descriptor, not pixels)
+   ▼
+tee ──► fakesink (handoff): keep a ref to the newest frame, tell Flutter "new frame"
+ │                                  (CPU work: a pointer swap)
+ └──► [only while recording] queue → valve → v4l2slh264enc → h264parse → mp4mux → file
+   ▼
+Flutter render thread, texture callback (Flutter's own EGL/GL context)
+   1. DMA-BUF  → EGLImage (NV12)          ← zero copy, cached per libcamera buffer
+   2. bind as GL_TEXTURE_EXTERNAL_OES     ← GPU reads camera memory directly
+   3. draw 1 quad into an RGBA texture    ← GPU does NV12 → RGBA
+   4. that texture as an EGLImage → Flutter
+   ▼
+Flutter composites it (RotatedBox, crop-to-fill) → Smithay compositor → panel

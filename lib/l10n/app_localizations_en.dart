@@ -36,6 +36,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reviewTitle => 'Review';
 
   @override
+  String get aspectRatio89 => '8:9';
+
+  @override
   String get aspectRatio43 => '4:3';
 
   @override
@@ -51,4 +54,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String zoomLevel(int level) {
     return '${level}x';
   }
+
+  @override
+  String get videoPlaybackFailed => 'This video can\'t be played.';
+
+  @override
+  String get storageFull =>
+      'Storage is almost full. Free up space to take photos and videos.';
+
+  @override
+  String get recordingStoppedStorageFull =>
+      'Recording stopped and saved: storage is almost full.';
 }

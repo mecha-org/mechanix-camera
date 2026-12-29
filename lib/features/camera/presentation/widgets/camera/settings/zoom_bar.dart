@@ -9,43 +9,31 @@ import 'settings_option_bar.dart';
 class ZoomBar extends StatelessWidget {
   const ZoomBar({super.key});
 
+  static const _presets = [1, 2, 4, 8];
+
   @override
   Widget build(BuildContext context) {
-    return SettingsOptionBar(
-      items: [
-        SettingsOptionItem(
-          label: AppLocalizations.of(context)!.zoomLevel(1),
-          onTap: () {
-            context.read<CameraSettingsBloc>().add(
-              const SetZoomLevel(zoomLevel: 1),
-            );
-          },
-        ),
-        SettingsOptionItem(
-          label: AppLocalizations.of(context)!.zoomLevel(2),
-          onTap: () {
-            context.read<CameraSettingsBloc>().add(
-              const SetZoomLevel(zoomLevel: 2),
-            );
-          },
-        ),
-        SettingsOptionItem(
-          label: AppLocalizations.of(context)!.zoomLevel(4),
-          onTap: () {
-            context.read<CameraSettingsBloc>().add(
-              const SetZoomLevel(zoomLevel: 4),
-            );
-          },
-        ),
-        SettingsOptionItem(
-          label: AppLocalizations.of(context)!.zoomLevel(8),
-          onTap: () {
-            context.read<CameraSettingsBloc>().add(
-              const SetZoomLevel(zoomLevel: 8),
-            );
-          },
-        ),
-      ],
+    final l10n = AppLocalizations.of(context)!;
+
+    // Only the presets the camera can do.
+    return BlocSelector<CameraSettingsBloc, CameraSettingsState, double>(
+      selector: (state) => state.maxZoomLevel,
+      builder: (context, maxZoomLevel) {
+        return SettingsOptionBar(
+          items: [
+            for (final level in _presets)
+              if (level <= maxZoomLevel)
+                SettingsOptionItem(
+                  label: l10n.zoomLevel(level),
+                  onTap: () {
+                    context.read<CameraSettingsBloc>().add(
+                      SetZoomLevel(zoomLevel: level.toDouble()),
+                    );
+                  },
+                ),
+          ],
+        );
+      },
     );
   }
 }

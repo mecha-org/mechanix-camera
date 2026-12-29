@@ -4,46 +4,63 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mechanix_camera/core/utils/app_colors.dart';
 import 'package:mechanix_camera/features/camera/bloc/camera_bloc.dart';
+import 'package:mechanix_camera/features/camera/model/captured_media.dart';
+import 'package:mechanix_camera/features/camera/presentation/widgets/captured_image/media_thumbnail.dart';
+import 'package:mechanix_camera/features/camera/presentation/widgets/captured_image/video_playback.dart';
 
+/// The gallery: the selected photo or video, and a strip of all of them.
 class CapturedImage extends StatelessWidget {
   const CapturedImage({super.key});
+
+  static const double _stripHeight = 70;
+  static const double _stripMargin = 12;
 
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<CameraBloc, CameraState>(
       builder: (context, state) {
         return switch (state) {
-          CapturedImagePreview() => Stack(
+          CapturedImagePreview(:final selected, :final media) => Stack(
             children: [
-              Center(
-                child: Image.file(
-                  File(state.lastCapturedPath),
-                  fit: BoxFit.cover,
-                  cacheWidth: MediaQuery.of(context).size.width.toInt(),
-                ),
+              Positioned.fill(
+                child: selected.isVideo
+                    ? VideoPlayback(
+                        key: ValueKey(selected.path),
+                        path: selected.path,
+                        bottomInset: _stripHeight + _stripMargin * 2,
+                      )
+                    : Center(
+                        child: Image.file(
+                          File(selected.path),
+                          fit: BoxFit.cover,
+                          // Decoded at the screen's physical width: the
+                          // logical width would be upscaled by the pixel
+                          // ratio and blur the photo.
+                          cacheWidth:
+                              (MediaQuery.sizeOf(context).width *
+                                      MediaQuery.devicePixelRatioOf(context))
+                                  .round(),
+                        ),
+                      ),
               ),
               Align(
                 alignment: Alignment.bottomCenter,
-                child: state.files.isEmpty
+                child: media.isEmpty
                     ? const SizedBox.shrink()
                     : RepaintBoundary(
                         child: Container(
-                          height: 70,
+                          height: _stripHeight,
                           width: 620,
-                          margin: const EdgeInsets.symmetric(vertical: 12),
-                          child: RepaintBoundary(
-                            child: ListView.builder(
-                              scrollDirection: Axis.horizontal,
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              itemCount: state.files.length,
-                              itemBuilder: (context, index) {
-                                return _ImageTile(
-                                  path: state.files[index].path,
-                                  isSelected:
-                                      state.files[index].path ==
-                                      state.lastCapturedPath,
-                                );
-                              },
+                          margin: const EdgeInsets.symmetric(
+                            vertical: _stripMargin,
+                          ),
+                          child: ListView.builder(
+                            scrollDirection: Axis.horizontal,
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            itemCount: media.length,
+                            itemBuilder: (context, index) => _MediaTile(
+                              media: media[index],
+                              isSelected: media[index] == selected,
                             ),
                           ),
                         ),
@@ -58,17 +75,17 @@ class CapturedImage extends StatelessWidget {
   }
 }
 
-class _ImageTile extends StatelessWidget {
-  const _ImageTile({required this.path, required this.isSelected});
+class _MediaTile extends StatelessWidget {
+  const _MediaTile({required this.media, required this.isSelected});
 
-  final String path;
+  final CapturedMedia media;
   final bool isSelected;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: () {
-        context.read<CameraBloc>().add(CameraCapturedImageSelected(path));
+        context.read<CameraBloc>().add(CameraCapturedImageSelected(media));
       },
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 5),
@@ -78,27 +95,7 @@ class _ImageTile extends StatelessWidget {
               ? Border.all(color: AppColors.selectionBorderColor, width: 2)
               : null,
         ),
-        child: _ImageView(path: path),
-      ),
-    );
-  }
-}
-
-class _ImageView extends StatelessWidget {
-  const _ImageView({required this.path});
-
-  final String path;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 70,
-      width: 50,
-      decoration: BoxDecoration(
-        image: DecorationImage(
-          image: ResizeImage(FileImage(File(path)), width: 50, height: 70),
-          fit: BoxFit.cover,
-        ),
+        child: MediaThumbnail(media: media, width: 50, height: 70),
       ),
     );
   }
